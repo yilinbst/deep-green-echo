@@ -134,6 +134,47 @@
   let fps = 60;
   let lastFpsT = performance.now();
 
+  // ---------- 设置与菜单 ----------
+  const VOLUME_STEPS = 5;
+  const VOLUME_GAIN = 0.5;
+  const SHAKE_LEVELS = [0, 0.5, 1];
+  let settings = { volume: 4, shake: 1, flash: true, touchLayout: 'right' };
+  let screenFlash = 0;
+  let pauseIndex = 0;
+  let settingsIndex = 0;
+  let settingsReturn = 'title';
+
+  const PAUSE_ITEMS = [
+    { id: 'resume', label: '继续' },
+    { id: 'settings', label: '设置' },
+    { id: 'restart', label: '重开本局' },
+    { id: 'title', label: '回到标题' },
+  ];
+
+  const SETTINGS_ITEMS = [
+    { id: 'volume', label: '主音量' },
+    { id: 'mute', label: '音效输出' },
+    { id: 'shake', label: '震屏强度' },
+    { id: 'flash', label: '受击闪白' },
+    { id: 'touchLayout', label: '触屏布局' },
+    { id: 'back', label: '返回' },
+  ];
+
+  function volumeGain() {
+    return (settings.volume / VOLUME_STEPS) * VOLUME_GAIN;
+  }
+
+  function applyVolume() {
+    if (audioMaster) audioMaster.gain.value = volumeGain();
+  }
+
+  // 震屏强度抽成纯函数，方便断言“关掉震屏 = 完全没有位移”。
+  function shakeOffset() {
+    const amp = shake * settings.shake;
+    if (amp <= 0) return { x: 0, y: 0 };
+    return { x: rand(-amp, amp), y: rand(-amp, amp) };
+  }
+
   // ---------- 输入 ----------
   const keys = { left: false, right: false, fire: false };
   let jumpBuffer = 0;
@@ -142,13 +183,108 @@
   let firePointerId = null;
   const joy = { active: false, id: null, dx: 0, baseX: 150, baseY: 592, r: 66, knobR: 30 };
 
-  const touchButtons = [
+  const TOUCH_BUTTON_DEFS = [
     { id: 'jump', x: 1164, y: 610, r: 58, label: '跳', act: () => { jumpBuffer = 0.12; } },
     { id: 'roll', x: 1054, y: 654, r: 46, label: '滚', act: () => roll() },
     { id: 'stance', x: 958, y: 612, r: 42, label: '蹲', act: () => cycleStance() },
     { id: 'switch', x: 958, y: 516, r: 38, label: '枪', act: () => switchWeapon() },
     { id: 'fire', x: 1164, y: 494, r: 40, label: '射', act: () => { manualFire = 0.18; } },
   ];
+  let touchButtons = [];
+
+  // 右手布局：摇杆在左、动作键在右；左手布局整体镜像。
+  function layoutTouch() {
+    const mirror = settings.touchLayout === 'left';
+    touchButtons = TOUCH_BUTTON_DEFS.map(b => Object.assign({}, b, { x: mirror ? W - b.x : b.x }));
+    joy.baseX = mirror ? W - 150 : 150;
+  }
+
+  function settingsValue(id) {
+    if (id === 'volume') return settings.volume + ' / ' + VOLUME_STEPS;
+    if (id === 'mute') return muted ? '静音' : '开启';
+    if (id === 'shake') return settings.shake === 0 ? '关' : settings.shake === 0.5 ? '半' : '全';
+    if (id === 'flash') return settings.flash ? '开' : '关';
+    if (id === 'touchLayout') return settings.touchLayout === 'right' ? '右手' : '左手';
+    return '';
+  }
+
+  function movePause(dir) {
+    pauseIndex = (pauseIndex + dir + PAUSE_ITEMS.length) % PAUSE_ITEMS.length;
+    return pauseIndex;
+  }
+
+  function moveSettings(dir) {
+    settingsIndex = (settingsIndex + dir + SETTINGS_ITEMS.length) % SETTINGS_ITEMS.length;
+    return settingsIndex;
+  }
+
+  function openPause() {
+    if (state !== 'play') return false;
+    pauseIndex = 0;
+    state = 'pause';
+    return true;
+  }
+
+  function activatePause() {
+    const item = PAUSE_ITEMS[pauseIndex];
+    if (!item) return false;
+    if (item.id === 'resume') {
+      state = 'play';
+    } else if (item.id === 'settings') {
+      openSettings('pause');
+    } else if (item.id === 'restart') {
+      resetGame();
+    } else if (item.id === 'title') {
+      resetGame();
+      state = 'title';
+    }
+    return true;
+  }
+
+  function openSettings(from) {
+    settingsReturn = from;
+    settingsIndex = 0;
+    state = 'settings';
+    return true;
+  }
+
+  function adjustSetting(dir) {
+    const item = SETTINGS_ITEMS[settingsIndex];
+    if (!item) return false;
+    if (item.id === 'volume') {
+      settings.volume = clamp(settings.volume + dir, 0, VOLUME_STEPS);
+      applyVolume();
+    } else if (item.id === 'mute') {
+      toggleMute();
+    } else if (item.id === 'shake') {
+      const at = SHAKE_LEVELS.indexOf(settings.shake);
+      settings.shake = SHAKE_LEVELS[(at + dir + SHAKE_LEVELS.length) % SHAKE_LEVELS.length];
+    } else if (item.id === 'flash') {
+      settings.flash = !settings.flash;
+    } else if (item.id === 'touchLayout') {
+      settings.touchLayout = settings.touchLayout === 'right' ? 'left' : 'right';
+      layoutTouch();
+    }
+    return true;
+  }
+
+  function activateSettings() {
+    const item = SETTINGS_ITEMS[settingsIndex];
+    if (!item) return false;
+    if (item.id === 'back') {
+      state = settingsReturn === 'pause' ? 'pause' : 'title';
+      return true;
+    }
+    return adjustSetting(1);
+  }
+
+  function pauseItemRect(i) {
+    return { x: W / 2 - 180, y: 226 + i * 62, w: 360, h: 48 };
+  }
+
+  function settingsItemRect(i) {
+    return { x: W / 2 - 300, y: 200 + i * 58, w: 600, h: 44 };
+  }
 
   function resetGame() {
     player = {
@@ -656,7 +792,7 @@
     try {
       audioCtx = new AC();
       audioMaster = audioCtx.createGain();
-      audioMaster.gain.value = 0.5;
+      audioMaster.gain.value = volumeGain();
       audioMaster.connect(audioCtx.destination);
     } catch (err) {
       audioCtx = null;
@@ -965,6 +1101,7 @@
     player.hp -= dmg;
     player.invuln = 1.1;
     shake = Math.max(shake, 13);
+    if (settings.flash) screenFlash = 0.2;
     sfx('hurt');
     burst(player.x, player.y - player.h * 0.6, '#ff8a6a', 10, 210);
 
@@ -1064,6 +1201,7 @@
     elapsed += dt;
     toastT = Math.max(0, toastT - dt);
     shake = Math.max(0, shake - dt * 45);
+    screenFlash = Math.max(0, screenFlash - dt * 1.6);
     platformShake = Math.max(0, platformShake - dt);
 
     if (state === 'win') return;
@@ -2090,6 +2228,12 @@
     ctx.fillText('x:' + Math.round(player.x) + '  stance:' + player.stance + '  fps:' + Math.round(fps) + bossDebug, 26, H - 22);
 
     if (IS_TOUCH) drawTouch();
+
+    // 受击闪白（可在设置里关掉）
+    if (screenFlash > 0) {
+      ctx.fillStyle = 'rgba(255,110,80,' + Math.min(0.45, screenFlash * 2) + ')';
+      ctx.fillRect(0, 0, W, H);
+    }
   }
 
   function drawTouch() {
@@ -2278,6 +2422,9 @@
       ctx.fillStyle = 'rgba(159,170,159,.6)';
       ctx.font = '12px "PingFang SC", sans-serif';
       ctx.fillText('这是灰盒验证版，不是正式美术', W / 2, 590);
+      ctx.fillStyle = '#57d0c3';
+      ctx.font = '600 14px "PingFang SC", sans-serif';
+      ctx.fillText('设置（O / 点击这里）', W / 2, 628);
       return;
     }
 
@@ -2314,16 +2461,76 @@
     }
 
     if (state === 'pause') {
-      ctx.fillStyle = 'rgba(8,12,10,.7)';
-      ctx.fillRect(0, 0, W, H);
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#e9e5d9';
-      ctx.font = '700 36px "PingFang SC", sans-serif';
-      ctx.fillText('已暂停', W / 2, H / 2 - 8);
-      ctx.fillStyle = '#9faa9f';
-      ctx.font = '14px "PingFang SC", sans-serif';
-      ctx.fillText('按 P 继续', W / 2, H / 2 + 34);
+      drawPauseMenu();
+      return;
     }
+
+    if (state === 'settings') {
+      drawSettingsPanel();
+    }
+  }
+
+  function drawPauseMenu() {
+    ctx.fillStyle = 'rgba(8,12,10,.78)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#e9e5d9';
+    ctx.font = '700 36px "PingFang SC", sans-serif';
+    ctx.fillText('已暂停', W / 2, 168);
+
+    PAUSE_ITEMS.forEach((item, i) => {
+      const r = pauseItemRect(i);
+      const on = i === pauseIndex;
+      if (on) {
+        ctx.fillStyle = 'rgba(87,208,195,.14)';
+        rr(r.x, r.y, r.w, r.h, 10);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(87,208,195,.6)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+      ctx.textAlign = 'center';
+      ctx.fillStyle = on ? '#a9eee3' : '#9faa9f';
+      ctx.font = on ? '700 20px "PingFang SC", sans-serif' : '600 18px "PingFang SC", sans-serif';
+      ctx.fillText(item.label, W / 2, r.y + 32);
+    });
+
+    ctx.fillStyle = 'rgba(159,170,159,.65)';
+    ctx.font = '13px "PingFang SC", sans-serif';
+    ctx.fillText('↑ ↓ 选择 · Enter 确认 · P / Esc 继续', W / 2, 580);
+  }
+
+  function drawSettingsPanel() {
+    ctx.fillStyle = 'rgba(8,12,10,.88)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#e9e5d9';
+    ctx.font = '700 34px "PingFang SC", sans-serif';
+    ctx.fillText('设置', W / 2, 148);
+
+    SETTINGS_ITEMS.forEach((item, i) => {
+      const r = settingsItemRect(i);
+      const on = i === settingsIndex;
+      if (on) {
+        ctx.fillStyle = 'rgba(87,208,195,.12)';
+        rr(r.x, r.y, r.w, r.h, 8);
+        ctx.fill();
+      }
+      ctx.textAlign = 'left';
+      ctx.fillStyle = on ? '#a9eee3' : '#cfd8ce';
+      ctx.font = on ? '700 17px "PingFang SC", sans-serif' : '600 16px "PingFang SC", sans-serif';
+      ctx.fillText(item.label, r.x + 20, r.y + 28);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = on ? '#ffe0a8' : '#9faa9f';
+      ctx.font = '600 16px "PingFang SC", sans-serif';
+      ctx.fillText(settingsValue(item.id), r.x + r.w - 20, r.y + 28);
+    });
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(159,170,159,.65)';
+    ctx.font = '13px "PingFang SC", sans-serif';
+    ctx.fillText('↑ ↓ 选择 · ← → 调整 · Enter 确认 · Esc 返回', W / 2, 660);
   }
 
   // ---------- 主循环 ----------
@@ -2345,9 +2552,8 @@
 
     drawBackground();
     ctx.save();
-    const sx = shake > 0 ? rand(-shake, shake) : 0;
-    const sy = shake > 0 ? rand(-shake, shake) : 0;
-    ctx.translate(-camera.x + sx, sy);
+    const off = shakeOffset();
+    ctx.translate(-camera.x + off.x, off.y);
     drawWorld();
     ctx.restore();
     drawHUD();
@@ -2375,10 +2581,36 @@
     resumeAudio();
     const p = toGame(e);
 
-    if (startFromTitle()) return;
+    if (state === 'title') {
+      if (pointInRect(p.x, p.y, { x: W / 2 - 120, y: 604, w: 240, h: 40 })) {
+        openSettings('title');
+        return;
+      }
+      resetGame();
+      return;
+    }
     if (state === 'win') { resetGame(); return; }
     if (state === 'dead') { respawn(); return; }
-    if (state === 'pause') { state = 'play'; return; }
+    if (state === 'pause') {
+      for (let i = 0; i < PAUSE_ITEMS.length; i += 1) {
+        if (pointInRect(p.x, p.y, pauseItemRect(i))) {
+          pauseIndex = i;
+          activatePause();
+          return;
+        }
+      }
+      return;
+    }
+    if (state === 'settings') {
+      for (let i = 0; i < SETTINGS_ITEMS.length; i += 1) {
+        if (pointInRect(p.x, p.y, settingsItemRect(i))) {
+          settingsIndex = i;
+          activateSettings();
+          return;
+        }
+      }
+      return;
+    }
     if (state === 'reward') {
       for (let i = 0; i < rewardPanel.cards.length; i += 1) {
         if (pointInRect(p.x, p.y, rewardCardRect(i))) { chooseReward(i); return; }
@@ -2450,9 +2682,25 @@
   window.addEventListener('keydown', e => {
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
     resumeAudio();
+    if (state === 'title' && e.code === 'KeyO') { openSettings('title'); return; }
     if (startFromTitle()) return;
     if (e.code === 'KeyM' && !e.repeat) { toggleMute(); return; }
     if (e.code === 'KeyR') { resetGame(); return; }
+    if (state === 'pause') {
+      if (e.code === 'ArrowUp' || e.code === 'KeyW') { movePause(-1); return; }
+      if (e.code === 'ArrowDown' || e.code === 'KeyS') { movePause(1); return; }
+      if (e.code === 'Enter' || e.code === 'Space') { activatePause(); return; }
+      return;
+    }
+    if (state === 'settings') {
+      if (e.code === 'Escape') { state = settingsReturn === 'pause' ? 'pause' : 'title'; return; }
+      if (e.code === 'ArrowUp' || e.code === 'KeyW') { moveSettings(-1); return; }
+      if (e.code === 'ArrowDown' || e.code === 'KeyS') { moveSettings(1); return; }
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') { adjustSetting(-1); return; }
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') { adjustSetting(1); return; }
+      if (e.code === 'Enter' || e.code === 'Space') { activateSettings(); return; }
+      return;
+    }
     if (state === 'reward') {
       if (e.code === 'Escape') { closeReward(); return; }
       if (e.code === 'Digit1' || e.code === 'Numpad1') { chooseReward(0); return; }
@@ -2463,7 +2711,7 @@
     }
     if (state === 'win') return;
     if (e.code === 'KeyP') {
-      if (state === 'play') state = 'pause';
+      if (state === 'play') openPause();
       else if (state === 'pause') state = 'play';
       return;
     }
@@ -2522,7 +2770,7 @@
     firePointerId = null;
     joy.active = false;
     joy.dx = 0;
-    if (state === 'play') state = 'pause';
+    if (state === 'play') openPause();
   });
 
   // 调试导出：只给自动化测试读取状态与驱动动作，不参与游戏逻辑。
@@ -2532,6 +2780,8 @@
     tryJump, roll, cycleStance, applyStance, canFit, shoot, switchWeapon, cycleAimMode, hurtPlayer,
     openReward, closeReward, chooseReward, rerollReward, healPlayer, dealRewardCards, nearReward,
     sfx, toggleMute, resumeAudio,
+    openPause, movePause, activatePause, openSettings, moveSettings, adjustSetting, activateSettings,
+    settingsValue, volumeGain, shakeOffset, layoutTouch,
     drawWorld, drawHUD, drawOverlay,
     get state() { return state; },
     get player() { return player; },
@@ -2559,9 +2809,18 @@
     get camera() { return camera; },
     get muted() { return muted; },
     get sfxNames() { return Object.keys(SFX); },
+    get settings() { return settings; },
+    get screenFlash() { return screenFlash; },
+    get pauseIndex() { return pauseIndex; },
+    get settingsIndex() { return settingsIndex; },
+    get pauseItems() { return PAUSE_ITEMS; },
+    get settingsItems() { return SETTINGS_ITEMS; },
+    get touchButtons() { return touchButtons; },
+    get joy() { return joy; },
   };
 
   // 初始化
+  layoutTouch();
   resetGame();
   state = 'title';
   requestAnimationFrame(frame);
