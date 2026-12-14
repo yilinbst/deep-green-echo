@@ -1,9 +1,10 @@
-/* 深绿回声 · 灰盒原型 v0.3.1
+/* 深绿回声 · 灰盒原型 v0.3.2
+ * v0.3.2：第二阶段新增“酸雨落点 + 地面震荡波”组合。
  * v0.3.1：Boss 调参——100 HP、更长预警、核心过热窗口、场内急救。
  * v0.3：第一关完整段落，含双检查点、Boss 前整备与「回响救援机」两阶段战。
  * v0.2：默认辅助锁定 + 手动射击；V 切换 辅助 / 全自动 / 关闭。
  * 目标：只验证核心手感，不接正式美术。
- * 键盘：A/D 移动，Space 跳，Shift 翻滚，S 蹲/卧，J 射击，K 切枪，R 重开，P 暂停
+ * 键盘：A/D 移动，Space 跳，Shift 翻滚，S 蹲/卧，J 射击，K 切枪，R 重开，P 暂停；B/N Boss 调试
  * 触屏：左下摇杆，右下跳跃/翻滚/蹲伏/切枪/射击
  */
 (() => {
@@ -72,6 +73,7 @@
   let bossArena = { active: false, cleared: false, cameraX: 2870, left: 3460, right: 4110 };
   let boss = null;
   let beams = [];
+  let hazards = [];
   let winTimer = 0;
   let deaths = 0;
   let hintsShown = {};
@@ -128,6 +130,7 @@
     bossArena = { active: false, cleared: false, cameraX: 2870, left: 3460, right: 4110 };
     boss = null;
     beams = [];
+    hazards = [];
     winTimer = 0;
     deaths = 0;
     hintsShown = {};
@@ -170,11 +173,16 @@
   function startBossAttack(e) {
     const patterns = e.phase === 1
       ? ['low', 'high', 'volley']
-      : ['low', 'high', 'volley', 'low', 'volley'];
+      : ['low', 'quakeRain', 'high', 'volley', 'low', 'volley'];
     e.attack = patterns[e.patternIndex % patterns.length];
     e.patternIndex += 1;
     e.action = 'tele';
-    e.actionT = e.phase === 2 ? 0.72 : 0.9;
+    e.actionT = e.attack === 'quakeRain' ? 1.05 : (e.phase === 2 ? 0.72 : 0.9);
+
+    if (e.attack === 'quakeRain') {
+      const center = clamp(player.x, bossArena.left + 190, bossArena.right - 190);
+      e.rainTargets = [center - 180, center, center + 180];
+    }
   }
 
   function executeBossAttack(e) {
@@ -187,6 +195,25 @@
       });
       burst(e.x - 80, beamY, '#ff9a6a', 8, 140);
       shake = Math.max(shake, 5);
+      return;
+    }
+
+    if (e.attack === 'quakeRain') {
+      for (const targetX of e.rainTargets) {
+        hazards.push({ kind: 'acidMark', x: targetX, life: 0.98, max: 0.98 });
+        bullets.push({
+          x: targetX, y: 260,
+          vx: 0, vy: 60,
+          r: 11, life: 2.5, friendly: false, damage: 1, grav: 900,
+          color: '#b7e34a', acid: true,
+        });
+      }
+      hazards.push({
+        kind: 'wave', x: e.x - 96, speed: 460,
+        life: 1.55, max: 1.55, hit: false,
+      });
+      burst(e.x - 80, GROUND_Y - 12, '#ff9a6a', 16, 210);
+      shake = Math.max(shake, 8);
       return;
     }
 
@@ -265,6 +292,25 @@
       }
     }
     beams = beams.filter(b => b.life > 0);
+  }
+
+  function updateHazards(dt) {
+    for (const h of hazards) {
+      h.life -= dt;
+      if (h.kind === 'wave') {
+        h.x -= h.speed * dt;
+        if (!h.hit && h.life > 0) {
+          const rect = { x: h.x - 24, y: GROUND_Y - 36, w: 48, h: 36 };
+          if (overlapBox(rect, pbox())) {
+            h.hit = true;
+            hurtPlayer(1);
+          }
+        }
+      } else if (h.kind === 'acidMark' && h.life <= 0) {
+        burst(h.x, GROUND_Y - 4, '#b7e34a', 8, 100);
+      }
+    }
+    hazards = hazards.filter(h => h.life > 0 && (h.kind !== 'wave' || h.x > bossArena.left - 80));
   }
 
   // ---------- 几何 ----------
@@ -554,6 +600,7 @@
     applyStance('stand');
     bullets = bullets.filter(b => b.friendly);
     beams = [];
+    hazards = [];
     state = 'play';
     showToast(cp ? '从检查点重新连接' : '重新连接');
   }
@@ -712,6 +759,7 @@
     }
 
     updateBeams(dt);
+    updateHazards(dt);
     updateBullets(dt);
     updateParticles(dt);
 
@@ -787,6 +835,7 @@
               if (e.type === 'boss') {
                 bossArena.cleared = true;
                 beams = [];
+                hazards = [];
                 winTimer = 1.8;
                 showToast('回响救援机已沉默');
               }
@@ -907,6 +956,26 @@
     }
   }
 
+  function drawAcidMark(x, alpha) {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = 'rgba(183,227,74,.18)';
+    ctx.strokeStyle = '#b7e34a';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([8, 6]);
+    ctx.beginPath();
+    ctx.ellipse(x, GROUND_Y - 4, 44, 13, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.moveTo(x - 8, GROUND_Y - 60);
+    ctx.lineTo(x, GROUND_Y - 48);
+    ctx.lineTo(x + 8, GROUND_Y - 60);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function drawWorld() {
     for (const b of blocks) {
       ctx.fillStyle = '#2b3a31';
@@ -983,6 +1052,46 @@
       ctx.fillStyle = bm.color;
       ctx.fillRect(bm.x1, bm.y - 6, bm.x2 - bm.x1, 12);
       ctx.globalAlpha = 1;
+    }
+
+    // 二阶段组合：酸雨落点与地面震荡波
+    if (boss && !boss.dead && boss.action === 'tele' && boss.attack === 'quakeRain') {
+      const pulse = 0.55 + Math.sin(elapsed * 18) * 0.2;
+      for (const targetX of boss.rainTargets) drawAcidMark(targetX, pulse);
+      ctx.save();
+      ctx.globalAlpha = pulse;
+      ctx.strokeStyle = '#ff9a6a';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([16, 10]);
+      ctx.beginPath();
+      ctx.moveTo(bossArena.left, GROUND_Y - 12);
+      ctx.lineTo(boss.x - 96, GROUND_Y - 12);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#ffe0a8';
+      ctx.font = '600 14px "PingFang SC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('离开落点 · 跳过震荡波', boss.x - 310, GROUND_Y - 72);
+      ctx.restore();
+    }
+
+    for (const h of hazards) {
+      if (h.kind === 'acidMark') {
+        drawAcidMark(h.x, 0.25 + 0.65 * (h.life / h.max));
+      } else if (h.kind === 'wave') {
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, h.life * 3);
+        ctx.fillStyle = '#ff9a6a';
+        ctx.beginPath();
+        ctx.moveTo(h.x - 26, GROUND_Y);
+        ctx.lineTo(h.x - 13, GROUND_Y - 32);
+        ctx.lineTo(h.x, GROUND_Y);
+        ctx.lineTo(h.x + 13, GROUND_Y - 24);
+        ctx.lineTo(h.x + 26, GROUND_Y);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
     }
 
     // 拾取物
@@ -1414,7 +1523,9 @@
     ctx.textAlign = 'left';
     ctx.fillStyle = 'rgba(159,170,159,.55)';
     ctx.font = '11px ui-monospace, monospace';
-    const bossDebug = boss && !boss.dead ? '  boss:' + Math.ceil(boss.hp) + '/' + boss.maxHp + (boss.vulnerable > 0 ? ' 过热' : '') : '';
+    const bossDebug = boss && !boss.dead
+      ? '  boss:' + Math.ceil(boss.hp) + '/' + boss.maxHp + '  P' + boss.phase + '  ' + (boss.attack || '-') + ':' + boss.action + '  H' + hazards.length + (boss.vulnerable > 0 ? '  过热' : '')
+      : '';
     ctx.fillText('x:' + Math.round(player.x) + '  stance:' + player.stance + '  fps:' + Math.round(fps) + bossDebug, 26, H - 22);
 
     if (IS_TOUCH) drawTouch();
@@ -1464,7 +1575,7 @@
       ctx.fillText('深绿回声', W / 2, 250);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.3.1', W / 2, 292);
+      ctx.fillText('灰盒可玩原型 v0.3.2', W / 2, 292);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('第一关完整段落：跑图、检查点、整备、两阶段 Boss', W / 2, 348);
@@ -1658,6 +1769,23 @@
       player.vy = 0;
       checkpoints[1].active = true;
       showToast('调试：跳到 Boss 前');
+    }
+    if (e.code === 'KeyN' && !e.repeat && state === 'play' && boss && !boss.dead) {
+      for (const other of enemies) if (other !== boss) other.dead = true;
+      bullets = bullets.filter(b => b.friendly);
+      beams = [];
+      hazards = [];
+      player.hp = player.maxHp;
+      player.invuln = 0;
+      boss.hp = Math.min(boss.hp, boss.maxHp * 0.5);
+      boss.patternIndex = 1;
+      boss.intro = 0;
+      boss.attack = null;
+      boss.action = 'idle';
+      boss.actionT = 0;
+      boss.stagger = 0;
+      boss.vulnerable = 0;
+      showToast('调试：第二阶段组合');
     }
     if ((e.code === 'KeyS' || e.code === 'ArrowDown') && !e.repeat) cycleStance();
     if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && !e.repeat) roll();
