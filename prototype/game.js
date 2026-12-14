@@ -1,4 +1,5 @@
-/* 深绿回声 · 灰盒原型 v0.3
+/* 深绿回声 · 灰盒原型 v0.3.1
+ * v0.3.1：Boss 调参——100 HP、更长预警、核心过热窗口、场内急救。
  * v0.3：第一关完整段落，含双检查点、Boss 前整备与「回响救援机」两阶段战。
  * v0.2：默认辅助锁定 + 手动射击；V 切换 辅助 / 全自动 / 关闭。
  * 目标：只验证核心手感，不接正式美术。
@@ -118,10 +119,11 @@
       { x: 1500, y: GROUND_Y, type: 'ammo', taken: false },
       { x: 2400, y: GROUND_Y, type: 'health', taken: false },
       { x: 3320, y: GROUND_Y, type: 'cache', taken: false },
+      { x: 3680, y: GROUND_Y, type: 'health', taken: false },
     ];
     checkpoints = [
       { x: 1650, active: false },
-      { x: 3350, active: false },
+      { x: 3460, active: false },
     ];
     bossArena = { active: false, cleared: false, cameraX: 2870, left: 3460, right: 4110 };
     boss = null;
@@ -158,8 +160,9 @@
   function spawnBoss() {
     boss = {
       type: 'boss', x: 3980, y: GROUND_Y, w: 170, h: 230,
-      hp: 50, maxHp: 50, flash: 0, dead: false,
+      hp: 100, maxHp: 100, flash: 0, dead: false,
       phase: 1, action: 'idle', actionT: 1.4, patternIndex: 0, bob: 0,
+      intro: 2.0, stagger: 0, vulnerable: 0,
     };
     enemies.push(boss);
   }
@@ -167,11 +170,11 @@
   function startBossAttack(e) {
     const patterns = e.phase === 1
       ? ['low', 'high', 'volley']
-      : ['low', 'high', 'volley', 'high', 'volley'];
+      : ['low', 'high', 'volley', 'low', 'volley'];
     e.attack = patterns[e.patternIndex % patterns.length];
     e.patternIndex += 1;
     e.action = 'tele';
-    e.actionT = e.phase === 2 ? 0.52 : 0.72;
+    e.actionT = e.phase === 2 ? 0.72 : 0.9;
   }
 
   function executeBossAttack(e) {
@@ -179,7 +182,7 @@
       const beamY = e.attack === 'low' ? 620 : 575;
       beams.push({
         x1: e.x - 620, x2: e.x + 40, y: beamY,
-        life: 0.45, max: 0.45, hit: false,
+        life: 0.4, max: 0.4, hit: false,
         color: e.attack === 'low' ? '#ff7a5c' : '#ffb15c',
       });
       burst(e.x - 80, beamY, '#ff9a6a', 8, 140);
@@ -187,19 +190,19 @@
       return;
     }
 
-    const count = e.phase === 2 ? 5 : 4;
+    const count = e.phase === 2 ? 4 : 3;
     const mid = (count - 1) / 2;
     for (let i = 0; i < count; i += 1) {
-      const spread = (i - mid) * 55;
-      const vx = clamp((player.x - e.x) / 1.2, -260, 260) + spread;
+      const spread = (i - mid) * 62;
+      const vx = clamp((player.x - e.x) / 1.25, -240, 240) + spread;
       bullets.push({
         x: e.x, y: e.y - 130,
-        vx, vy: -420 - Math.abs(i - mid) * 18,
-        r: 10, life: 4, friendly: false, damage: 1, grav: 1000,
+        vx, vy: -380 - Math.abs(i - mid) * 16,
+        r: 10, life: 4, friendly: false, damage: 1, grav: 900,
         color: '#b7e34a', acid: true,
       });
     }
-    burst(e.x, e.y - 130, '#b7e34a', 10, 180);
+    burst(e.x, e.y - 130, '#b7e34a', 8, 160);
   }
 
   function bossUpdate(e, dt) {
@@ -207,11 +210,25 @@
     e.flash = Math.max(0, e.flash - dt);
     e.bob += dt;
 
+    if (e.intro > 0) {
+      e.intro -= dt;
+      return;
+    }
+
+    if (e.stagger > 0) {
+      e.stagger -= dt;
+      return;
+    }
+
+    e.vulnerable = Math.max(0, e.vulnerable - dt);
+
     if (e.phase === 1 && e.hp <= e.maxHp * 0.5) {
       e.phase = 2;
+      e.stagger = 1.5;
+      e.vulnerable = 1.5;
       e.action = 'idle';
-      e.actionT = 0.7;
-      showToast('核心暴露 · 第二阶段');
+      e.actionT = 0.9;
+      showToast('核心暴露 · 反击窗口');
       burst(e.x, e.y - 130, '#57d0c3', 26, 280);
       shake = Math.max(shake, 9);
     }
@@ -224,10 +241,11 @@
       if (e.action === 'tele') {
         executeBossAttack(e);
         e.action = 'recover';
-        e.actionT = e.phase === 2 ? 0.45 : 0.65;
+        e.actionT = e.phase === 2 ? 0.55 : 0.75;
+        e.vulnerable = 1.4;
       } else {
         e.action = 'idle';
-        e.actionT = e.phase === 2 ? 0.7 : 1.05;
+        e.actionT = e.phase === 2 ? 0.85 : 1.0;
       }
       return;
     }
@@ -531,7 +549,7 @@
     player.vx = 0;
     player.vy = 0;
     player.hp = player.maxHp;
-    player.invuln = 1.5;
+    player.invuln = bossArena.active && !bossArena.cleared ? 2.0 : 1.5;
     player.rollTime = 0;
     applyStance('stand');
     bullets = bullets.filter(b => b.friendly);
@@ -669,7 +687,7 @@
       bossArena.cleared = false;
       spawnBoss();
       shake = Math.max(shake, 11);
-      showToast('警告：大型感染信号');
+      showToast('警告：回响救援机');
     }
 
     if (winTimer > 0) {
@@ -751,8 +769,12 @@
           if (pointInRect(b.x, b.y, ebox(e))) {
             let dmg = b.damage;
             if (e.type === 'boss') {
-              const core = { x: e.x, y: e.y - 130 };
-              if (Math.hypot(b.x - core.x, b.y - core.y) < 34) dmg = 3;
+              // 子弹先撞到外壳，按命中高度判断是否打中胸口核心。
+              const coreY = e.y - 130;
+              const band = e.vulnerable > 0 ? 54 : 40;
+              if (Math.abs(b.y - coreY) < band) {
+                dmg = e.vulnerable > 0 ? 3 : 2;
+              }
             }
             e.hp -= dmg;
             e.flash = 0.12;
@@ -1145,6 +1167,19 @@
       ctx.lineWidth = 2;
       ctx.stroke();
 
+      // 核心过热：可反击窗口
+      if (e.vulnerable > 0) {
+        ctx.strokeStyle = 'rgba(255,255,255,.85)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, -130, (phase2 ? 46 : 40) + Math.sin(elapsed * 12) * 4, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#fff0b8';
+        ctx.font = '600 12px "PingFang SC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('核心过热', 0, -184);
+      }
+
       // 菌丝
       ctx.strokeStyle = phase2 ? 'rgba(87,208,195,.7)' : 'rgba(183,227,74,.45)';
       ctx.lineWidth = 3;
@@ -1379,7 +1414,8 @@
     ctx.textAlign = 'left';
     ctx.fillStyle = 'rgba(159,170,159,.55)';
     ctx.font = '11px ui-monospace, monospace';
-    ctx.fillText('x:' + Math.round(player.x) + '  stance:' + player.stance + '  fps:' + Math.round(fps), 26, H - 22);
+    const bossDebug = boss && !boss.dead ? '  boss:' + Math.ceil(boss.hp) + '/' + boss.maxHp + (boss.vulnerable > 0 ? ' 过热' : '') : '';
+    ctx.fillText('x:' + Math.round(player.x) + '  stance:' + player.stance + '  fps:' + Math.round(fps) + bossDebug, 26, H - 22);
 
     if (IS_TOUCH) drawTouch();
   }
@@ -1428,7 +1464,7 @@
       ctx.fillText('深绿回声', W / 2, 250);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.3', W / 2, 292);
+      ctx.fillText('灰盒可玩原型 v0.3.1', W / 2, 292);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('第一关完整段落：跑图、检查点、整备、两阶段 Boss', W / 2, 348);
