@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>深绿回声 · 资产审核台</title>
+<style>
+  :root{
+    --bg:#0e1311; --panel:#161d19; --panel2:#1c2520; --line:#2b3731;
+    --ink:#e9e5d9; --muted:#9faa9f; --orange:#e8843c; --teal:#57d0c3;
+    --pass:#4fbf7f; --edit:#e8b04a; --no:#d96a5f; --hold:#7f93a8;
+  }
+  *{box-sizing:border-box;}
+  html{scroll-behavior:smooth;}
+  body{margin:0;background:radial-gradient(1200px 600px at 15% -10%,#1a2a22 0%,var(--bg) 60%);color:var(--ink);font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;line-height:1.6;}
+  .wrap{max-width:1280px;margin:0 auto;padding:0 22px 90px;}
+  header.top{position:sticky;top:0;z-index:50;background:rgba(14,19,17,.92);backdrop-filter:blur(12px);border-bottom:1px solid var(--line);}
+  .topin{max-width:1280px;margin:0 auto;padding:14px 22px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;}
+  .brand{font-weight:700;letter-spacing:.04em;}
+  .brand small{display:block;color:var(--muted);font-weight:400;font-size:11px;letter-spacing:.18em;}
+  .progress{margin-left:auto;display:flex;align-items:center;gap:10px;font-size:13px;color:var(--muted);}
+  .bar{width:180px;height:8px;background:#222c26;border-radius:99px;overflow:hidden;}
+  .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--teal),var(--orange));transition:width .25s;}
+  .btn{cursor:pointer;border:1px solid var(--line);background:var(--panel2);color:var(--ink);padding:7px 12px;border-radius:8px;font-size:13px;}
+  .btn:hover{border-color:#4b6155;}
+  .btn.primary{border-color:rgba(232,132,60,.6);color:#ffd9bb;}
+  .nav{display:flex;gap:8px;flex-wrap:wrap;padding:0 22px 12px;max-width:1280px;margin:0 auto;}
+  .nav a{color:var(--muted);text-decoration:none;font-size:12px;padding:4px 9px;border:1px solid var(--line);border-radius:99px;}
+  .nav a:hover{color:var(--ink);border-color:#4b6155;}
+  h1{font-size:30px;margin:34px 0 8px;}
+  .lead{color:var(--muted);margin:0 0 18px;max-width:900px;font-size:14px;}
+  .chips{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 10px;}
+  .chip{font-size:12px;color:#cfe7df;background:rgba(87,208,195,.08);border:1px solid rgba(87,208,195,.3);padding:4px 10px;border-radius:99px;}
+  section{margin-top:54px;}
+  .sec-head h2{font-size:23px;margin:0 0 4px;}
+  .sec-head p{color:var(--muted);font-size:13px;margin:0 0 18px;}
+  .split{display:grid;grid-template-columns:minmax(320px,440px) 1fr;gap:26px;align-items:start;}
+  .visual{position:sticky;top:118px;margin:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden;}
+  .visual img{width:100%;display:block;}
+  .visual figcaption{padding:11px 14px;color:var(--muted);font-size:12px;border-top:1px solid var(--line);}
+  .items{display:flex;flex-direction:column;gap:12px;}
+  .item{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;}
+  .item .id{font-size:11px;letter-spacing:.12em;color:var(--orange);}
+  .item h4{margin:2px 0 4px;font-size:15px;}
+  .item p{margin:0 0 10px;color:var(--muted);font-size:13px;}
+  .item p b{color:#dcd7c9;font-weight:500;}
+  .opts{display:flex;gap:8px;flex-wrap:wrap;}
+  .opts button{cursor:pointer;border:1px solid var(--line);background:#131915;color:var(--muted);padding:6px 11px;border-radius:8px;font-size:12.5px;}
+  .opts button:hover{color:var(--ink);border-color:#4b6155;}
+  .opts button[data-s="pass"].on{background:rgba(79,191,127,.16);border-color:var(--pass);color:#a9efc4;}
+  .opts button[data-s="edit"].on{background:rgba(232,176,74,.16);border-color:var(--edit);color:#f4d59a;}
+  .opts button[data-s="no"].on{background:rgba(217,106,95,.16);border-color:var(--no);color:#f3b0a8;}
+  .opts button[data-s="hold"].on{background:rgba(127,147,168,.16);border-color:var(--hold);color:#c2d2e2;}
+  .note{width:100%;margin-top:9px;background:#111713;border:1px solid var(--line);border-radius:8px;color:var(--ink);padding:7px 10px;font-size:12.5px;font-family:inherit;}
+  .note:focus{outline:none;border-color:#4b6155;}
+  .done .item{opacity:.55;}
+  /* UI mock */
+  .mock{position:relative;aspect-ratio:16/9;background:linear-gradient(180deg,#1b2a24,#0d1411);border:1px solid var(--line);border-radius:14px;overflow:hidden;}
+  .mock .ground{position:absolute;left:0;right:0;bottom:0;height:22%;background:linear-gradient(180deg,#2c3a31,#1a241e);border-top:2px solid #5d7365;}
+  .mock .hero{position:absolute;left:23%;bottom:20%;width:26px;height:52px;background:linear-gradient(180deg,#d7d4c8 0 55%,#4b5450 55%);border-radius:6px 6px 3px 3px;box-shadow:0 0 0 2px rgba(232,132,60,.18);}
+  .mock .scarff{position:absolute;left:-8px;top:6px;width:18px;height:7px;background:var(--orange);border-radius:2px;}
+  .mock .enemy{position:absolute;right:22%;bottom:20%;width:42px;height:34px;background:#cfc8b4;border-radius:50% 50% 40% 40%;box-shadow:inset -8px -6px 0 #8f9b8a;}
+  .hud-life{position:absolute;left:14px;top:12px;display:flex;gap:5px;}
+  .hud-life i{width:22px;height:9px;background:var(--orange);border-radius:2px;display:block;}
+  .hud-life i.off{background:#3a443d;}
+  .hud-ammo{position:absolute;left:14px;top:30px;font-size:11px;color:#cfd8ce;letter-spacing:.08em;}
+  .bossbar{position:absolute;left:30%;right:30%;top:12px;height:7px;background:#2a342d;border-radius:99px;overflow:hidden;}
+  .bossbar i{display:block;width:72%;height:100%;background:linear-gradient(90deg,#d96a5f,#e8843c);}
+  .slots{position:absolute;left:14px;bottom:12px;display:flex;gap:6px;}
+  .slots span{width:24px;height:24px;border:1px solid #58705f;border-radius:5px;font-size:9px;display:grid;place-items:center;color:#b9c8ba;}
+  .btns{position:absolute;right:14px;bottom:12px;display:flex;gap:8px;align-items:flex-end;}
+  .btns b{display:grid;place-items:center;border-radius:50%;background:#243029;border:1px solid #4d6355;color:#d9e4d9;font-size:11px;font-weight:500;}
+  .btns b.big{width:52px;height:52px;}
+  .btns b.mid{width:40px;height:40px;}
+  .btns b.sm{width:32px;height:32px;font-size:9px;}
+  /* reward cards */
+  .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;}
+  .rcard{background:linear-gradient(180deg,#1d2721,#151c18);border:1px solid #3b4b41;border-radius:12px;padding:14px;min-height:170px;display:flex;flex-direction:column;gap:8px;}
+  .rcard .ic{width:34px;height:34px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#8ee6d8,#2c756c);box-shadow:0 0 14px rgba(87,208,195,.25);}
+  .rcard .rar{font-size:10px;letter-spacing:.14em;color:var(--teal);}
+  .rcard h5{margin:0;font-size:14px;}
+  .rcard small{color:var(--muted);font-size:11.5px;line-height:1.5;}
+  .rcard .tag2{margin-top:auto;font-size:10.5px;color:var(--orange);}
+  .rcard.proto{border-color:rgba(232,132,60,.55);}
+  .rcard.proto .rar{color:var(--orange);}
+  /* stance buttons */
+  .stances{display:flex;gap:12px;flex-wrap:wrap;margin-top:10px;}
+  .stance{width:74px;height:74px;border-radius:16px;border:1px solid #43584b;background:#18211c;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:11px;color:#c9d5c9;}
+  .stance b{font-size:20px;line-height:1;}
+  /* audio */
+  .soundgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;}
+  .sound{background:#151c18;border:1px solid var(--line);border-radius:10px;padding:12px;display:flex;align-items:center;gap:12px;}
+  .sound button{flex:none;width:38px;height:38px;border-radius:50%;border:1px solid rgba(87,208,195,.5);background:rgba(87,208,195,.12);color:#a9eee3;cursor:pointer;font-size:14px;}
+  .sound button:hover{background:rgba(87,208,195,.22);}
+  .sound div{font-size:12px;}
+  .sound div b{display:block;font-size:13px;margin-bottom:1px;}
+  .sound div span{color:var(--muted);font-size:11px;}
+  .warn{background:rgba(232,176,74,.07);border-left:3px solid var(--edit);padding:10px 14px;border-radius:6px;color:#e7d3ad;font-size:12.5px;margin:14px 0;}
+  .compact{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;}
+  footer{margin-top:60px;padding-top:18px;border-top:1px solid var(--line);color:#7d887f;font-size:12px;}
+  .toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(20px);background:#1d2721;border:1px solid #4b6155;color:#dfe9df;padding:10px 16px;border-radius:9px;font-size:13px;opacity:0;pointer-events:none;transition:.25s;z-index:90;}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
+  @media (max-width:980px){
+    .split{grid-template-columns:1fr;}
+    .visual{position:relative;top:0;}
+    .compact,.soundgrid{grid-template-columns:1fr;}
+    .cards{grid-template-columns:1fr;}
+  }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="topin">
+    <div class="brand">深绿回声 · 资产审核台<small>看图 / 试听 / 点选结论</small></div>
+    <div class="progress">
+      <span id="pcount">已审 0 / 0</span>
+      <div class="bar"><i id="pbar"></i></div>
+      <button class="btn" id="filterBtn">只看未审</button>
+      <button class="btn primary" id="exportBtn">导出结论</button>
+      <button class="btn" id="resetBtn">清空</button>
+    </div>
+  </div>
+  <nav class="nav">
+    <a href="#people">人物</a>
+    <a href="#enemy">敌人</a>
+    <a href="#scene">场景</a>
+    <a href="#weapon">武器</a>
+    <a href="#ui">UI 与奖励</a>
+    <a href="#audio">音频</a>
+    <a href="#misc">动画 / 文本 / 技术</a>
+  </nav>
+</header>
+
+<div class="wrap">
+  <h1>先看，再点。</h1>
+  <p class="lead">每一组左边是图或示意图，右边是具体要确认的细节。点“通过 / 要改 / 不要 / 待定”即可，选择会自动保存在本机；最后点右上角“导出结论”。图都是方向探索，不是最终资产。</p>
+  <div class="chips">
+    <span class="chip">已定：B 手绘厚涂</span>
+    <span class="chip">已定：主角方案 1 轻装救援员</span>
+    <span class="chip">已定：首关 Boss 均衡</span>
+    <span class="chip">已定：孢吐体改远程吐酸</span>
+    <span class="chip">已定：三套共享材质</span>
+    <span class="chip">已定：144 px / 独立蹲伏按钮</span>
+  </div>
+
+  <!-- 人物 -->
+  <section id="people">
+    <div class="sec-head">
+      <h2>一、人物：主角长什么样</h2>
+      <p>看大图，再回答右边的小问题。想改哪里就直接写，例如“围巾再短一点”。</p>
+    </div>
+    <div class="split">
+      <figure class="visual">
+        <img src="concepts/hero-variant-01.jpg" alt="主角方案 1 轻装救援员">
+        <figcaption>已选方案 1。右侧问题是在这个方向上继续定细节。</figcaption>
+      </figure>
+      <div class="items">
+        <div class="item" data-id="A-02"><span class="id">A-02</span><h4>脸要露多少？</h4><p><b>建议：</b>半脸过滤装置，露出眼睛和上半张脸，保留表情。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注，例如：多露一点脸 / 全遮住"></div>
+        <div class="item" data-id="A-06"><span class="id">A-06</span><h4>护甲要多重？</h4><p><b>建议：</b>轻装，肩、前臂、胫部有护甲，躯干以贴身服为主，保证跑跳和蹲卧轻快。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注，例如：肩甲再厚一点"></div>
+        <div class="item" data-id="A-07"><span class="id">A-07</span><h4>围巾多长、多破？</h4><p><b>建议：</b>短款，最长不过腰；边缘磨损、少量破口，不做大面积撕裂，避免遮挡枪口。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+        <div class="item" data-id="A-09"><span class="id">A-09</span><h4>胸口过滤器</h4><p><b>建议：</b>青绿色圆形，直径约肩宽 1/3，平时低亮度，战斗和危险时轻微变亮。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+        <div class="item" data-id="A-10"><span class="id">A-10</span><h4>救援符号</h4><p><b>建议：</b>“断开的圆环 + 向上折线”，不使用红十字或现实组织标志。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注，例如：想要更简洁"></div>
+        <div class="item" data-id="A-15"><span class="id">A-15</span><h4>动作气质</h4><p><b>建议：</b>轻快、敏捷，落地有重量但不笨重；不要做成慢吞吞的重装兵。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+        <div class="item" data-id="A-16"><span class="id">A-16</span><h4>受击表现</h4><p><b>建议：</b>闪白 + 短硬直，不做血腥伤口，保证全年龄可看。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+      </div>
+    </div>
+
+    <div class="split" style="margin-top:30px">
+      <figure class="visual">
+        <img src="concepts/boss-mech-balanced.jpg" alt="首关 Boss 均衡方案">
+        <figcaption>已选均衡方案：救援机主体 + 胸口感染核心。</figcaption>
+      </figure>
+      <div class="items">
+        <div class="item" data-id="A-39"><span class="id">A-39</span><h4>机械 / 感染比例</h4><p><b>建议：</b>约 6 : 4，主体仍是救援机，菌丝和酸液集中在胸口与关节。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+        <div class="item" data-id="A-40"><span class="id">A-40</span><h4>弱点位置</h4><p><b>建议：</b>胸口核心；第二阶段外壳打开后暴露，玩家不用猜。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+        <div class="item" data-id="A-41"><span class="id">A-41</span><h4>机械臂数量</h4><p><b>建议：</b>2 条主臂 + 2 条辅助臂，够构成招式，又不至于画面过乱。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+        <div class="item" data-id="A-44"><span class="id">A-44</span><h4>二阶段怎么变</h4><p><b>建议：</b>外壳打开、核心暴露、攻击组合变化；不只是加速加血。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+        <div class="item" data-id="A-46"><span class="id">A-46</span><h4>登场演出长度</h4><p><b>建议：</b>8–12 秒，可跳过；不打断重试节奏。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 敌人 -->
+  <section id="enemy">
+    <div class="sec-head">
+      <h2>二、敌人：威胁要一眼看懂</h2>
+      <p>这张阵容图只用来看体型和层级；其中孢吐体已确定重画为远程吐酸体。</p>
+    </div>
+    <div class="split">
+      <figure class="visual">
+        <img src="concepts/enemy-lineup-v01.jpg" alt="敌人阵容概念图">
+        <figcaption>孢吐体的壮硕造型已作废，正式版是瘦长、带酸囊、缓慢移动的远程敌人。</figcaption>
+      </figure>
+      <div class="items">
+        <div class="item" data-id="A-26"><span class="id">A-26</span><h4>机械与有机的整体比例</h4><p><b>建议：</b>约 4 : 6，越往后越偏有机；第 1 关仍以“设备被侵占”为主。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+        <div class="item" data-id="A-27"><span class="id">A-27</span><h4>感染表现尺度</h4><p><b>建议：</b>真菌、菌丝、酸囊为主，不做血浆和内脏外露。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+        <div class="item" data-id="A-28"><span class="id">A-28</span><h4>迅猎体体型</h4><p><b>建议：</b>中型四足，肩高约主角腰部；背部棘刺张开是扑击前摇。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+        <div class="item" data-id="A-30"><span class="id">A-30</span><h4>孢吐体新造型</h4><p><b>建议：</b>瘦长两足或四足、背部明显酸囊、移动缓慢，靠抛物线吐酸逼走位。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注，例如：酸囊放背后"></div>
+        <div class="item" data-id="A-32"><span class="id">A-32</span><h4>哨戒炮归属</h4><p><b>建议：</b>公司制式炮塔，破损后被菌丝侵占；与生物敌人明确区分。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+        <div class="item" data-id="A-38"><span class="id">A-38</span><h4>死亡表现</h4><p><b>建议：</b>机械崩解、有机体塌缩成菌毯，1 秒内结束，不做爆炸血肉。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 场景 -->
+  <section id="scene">
+    <div class="sec-head">
+      <h2>三、场景：第一关的氛围是否对</h2>
+      <p>这张图只做氛围参考，角色比例是旧的；重点看雨、植被、废墟和平台层次。</p>
+    </div>
+    <div class="split">
+      <figure class="visual">
+        <img src="concepts/first-level-framing-mock-v01.jpg" alt="第一关氛围参考">
+        <figcaption>旧比例构图，仅看氛围与配色，不能作为尺寸依据。</figcaption>
+      </figure>
+      <div class="items">
+        <div class="item" data-id="B-05"><span class="id">B-05</span><h4>时间与天气</h4><p><b>建议：</b>傍晚 + 持续降雨，地面湿反射，突出“被遗弃的救援现场”。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+        <div class="item" data-id="B-06"><span class="id">B-06</span><h4>主色调</h4><p><b>建议：</b>深橄榄绿 + 蓝灰；橙色只给主角和救援标识，青绿只给感染与能量。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+        <div class="item" data-id="B-07"><span class="id">B-07</span><h4>场景密度</h4><p><b>建议：</b>背景丰富，战斗平台简洁；前景遮挡不超过画面 15%，不挡弹道。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+        <div class="item" data-id="B-08"><span class="id">B-08</span><h4>关键地标</h4><p><b>建议：</b>坍塌封锁墙、断桥、中继庭院、救援站、机库；每段一眼能记住。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+        <div class="item" data-id="B-10"><span class="id">B-10</span><h4>检查点外观</h4><p><b>建议：</b>橙色救援信标 + 地面光圈，远处可见，和敌人预警颜色区分。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+        <div class="item" data-id="B-12"><span class="id">B-12</span><h4>雨的表现</h4><p><b>建议：</b>前景雨丝 + 地面涟漪，强度可调；不能影响子弹、酸液落点的可读性。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 武器 -->
+  <section id="weapon">
+    <div class="sec-head">
+      <h2>四、武器：四把枪要一眼分得开</h2>
+      <p>看轮廓：细长步枪、短粗散射、长线圈磁轨、带弹鼓榴弹。</p>
+    </div>
+    <div class="split">
+      <figure class="visual">
+        <img src="concepts/weapon-lineup-v01.jpg" alt="四把武器概念图">
+        <figcaption>概念图比例和标识尚未统一，只确认类型与轮廓方向。</figcaption>
+      </figure>
+      <div class="items">
+        <div class="item" data-id="C-01"><span class="id">C-01</span><h4>轮廓区分</h4><p><b>建议：</b>步枪细长、散射短粗、磁轨长且有线圈、榴弹有弹鼓；剪影下也能分辨。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+        <div class="item" data-id="C-02"><span class="id">C-02</span><h4>武器配色</h4><p><b>建议：</b>深灰金属 + 少量橙色救援标识 + 青绿能量，不整把枪染成亮色。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+        <div class="item" data-id="C-04"><span class="id">C-04</span><h4>MK II / III 的差异</h4><p><b>建议：</b>通过枪管、能量核心、弹鼓等部件变化体现，不整体换色。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+        <div class="item" data-id="C-06"><span class="id">C-06</span><h4>弹道语言</h4><p><b>建议：</b>步枪青白直线、散射扇形、磁轨穿透线、榴弹抛物线；形状比颜色更重要。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- UI -->
+  <section id="ui">
+    <div class="sec-head">
+      <h2>五、UI 与奖励：信息会不会太挤</h2>
+      <p>下面是按 720p 横屏画的布局示意，不是最终美术。</p>
+    </div>
+    <div class="split">
+      <figure class="visual">
+        <div class="mock">
+          <div class="ground"></div>
+          <div class="hero"><div class="scarff"></div></div>
+          <div class="enemy"></div>
+          <div class="hud-life"><i></i><i></i><i></i><i></i><i class="off"></i></div>
+          <div class="hud-ammo">步枪 ∞ ｜ 散射 6</div>
+          <div class="bossbar"><i></i></div>
+          <div class="slots"><span>火</span><span>身</span><span>生</span><span>遗</span><span>援</span></div>
+          <div class="btns"><b class="sm">枪</b><b class="sm">盾</b><b class="mid">蹲</b><b class="big">跳</b><b class="big">滚</b></div>
+        </div>
+        <figcaption>HUD 密度示意：生命、弹药、Boss 血条、3 改件 + 1 遗物 + 1 支援、右侧五个按钮。</figcaption>
+      </figure>
+      <div class="items">
+        <div class="item" data-id="C-16"><span class="id">C-16</span><h4>HUD 信息量</h4><p><b>建议：</b>保留生命、弹药、Boss 血条、3 改件、1 遗物、1 支援；其余信息收进暂停页。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注，例如：砍掉改件槽"></div>
+        <div class="item" data-id="C-18"><span class="id">C-18</span><h4>蹲伏按钮</h4><p><b>建议：</b>三态图标，站 / 蹲 / 卧一眼可辨，点一次换一态。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+        <div class="item" data-id="C-19"><span class="id">C-19</span><h4>武器切换按钮</h4><p><b>建议：</b>显示当前武器轮廓 + 剩余弹药，切枪后短促高亮。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+        <div class="item" data-id="C-22"><span class="id">C-22</span><h4>伤害数字</h4><p><b>建议：</b>默认关闭，避免小屏拥挤；可在设置里打开。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+        <div class="item" data-id="C-25"><span class="id">C-25</span><h4>图标风格</h4><p><b>建议：</b>统一线性图标 + 局部厚涂质感；不要混用写实照片风。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+      </div>
+    </div>
+
+    <div style="margin-top:26px">
+      <div class="sec-head"><h2 style="font-size:19px">奖励卡长什么样</h2><p>三选一时玩家看到的信息量。左边普通、右边原型（更高稀有度）。</p></div>
+      <div class="cards">
+        <div class="rcard"><div class="ic"></div><div class="rar">制式 · I</div><h5>回收弹仓</h5><small>特殊武器每击杀 12 个敌人，返还 1 发弹药。</small><div class="tag2">协同：散射 / 榴弹</div></div>
+        <div class="rcard"><div class="ic" style="background:radial-gradient(circle at 35% 30%,#bfe9ff,#3b6d8a);box-shadow:0 0 14px rgba(120,190,230,.25)"></div><div class="rar" style="color:#9cc9e8">改型 · II</div><h5>双枪节奏</h5><small>切枪后 5 次射击伤害提高 25%。</small><div class="tag2">协同：双枪切换</div></div>
+        <div class="rcard proto"><div class="ic" style="background:radial-gradient(circle at 35% 30%,#ffd49a,#a85b25);box-shadow:0 0 16px rgba(232,132,60,.3)"></div><div class="rar">原型 · III</div><h5>险境直觉</h5><small>受击后 2 秒减伤 35%；首次触发时显示附近高危弹道。</small><div class="tag2">代价：占用生存槽</div></div>
+      </div>
+      <div class="items" style="margin-top:14px">
+        <div class="item" data-id="C-14"><span class="id">C-14</span><h4>奖励卡信息量</h4><p><b>建议：</b>图标、名称、等级、具体效果、协同标签、替换影响；不写“小幅提升”这类模糊话。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+        <div class="item" data-id="C-13"><span class="id">C-13</span><h4>遗物要不要配插画</h4><p><b>建议：</b>每件遗物 1 张厚涂小插画 + 1 个图标，强化“有故事”的感觉。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+        <div class="item" data-id="C-15"><span class="id">C-15</span><h4>稀有度表现</h4><p><b>建议：</b>边框刻线 + 名称颜色 + 开启音效，不只用颜色区分。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+      </div>
+    </div>
+
+    <div class="stances">
+      <div class="stance"><b>站</b>站立</div>
+      <div class="stance" style="border-color:rgba(232,132,60,.5)"><b>蹲</b>蹲伏</div>
+      <div class="stance"><b>卧</b>卧倒</div>
+    </div>
+  </section>
+
+  <!-- 音频 -->
+  <section id="audio">
+    <div class="sec-head">
+      <h2>六、音频：先听方向，不是最终音效</h2>
+      <p>下面是浏览器实时合成的方向小样，只表达“感觉”，音色和品质都要重做。点播放试听。</p>
+    </div>
+    <div class="warn">这些合成音很粗糙，用来判断“要清脆还是低沉、要压迫还是轻松”，不是让你审最终音质。</div>
+
+    <div class="soundgrid">
+      <div class="sound"><button onclick="sfx('rifle')">▶</button><div><b>脉冲步枪</b><span>干脆、偏电子，不刺耳</span></div></div>
+      <div class="sound"><button onclick="sfx('shotgun')">▶</button><div><b>弧光散射</b><span>低沉、宽、近距离压迫</span></div></div>
+      <div class="sound"><button onclick="sfx('rail')">▶</button><div><b>穿钉磁轨</b><span>充能 + 尖锐穿透</span></div></div>
+      <div class="sound"><button onclick="sfx('grenade')">▶</button><div><b>榴弹发射器</b><span>低沉发射 + 厚重爆炸</span></div></div>
+      <div class="sound"><button onclick="sfx('rain')">▶</button><div><b>雨林环境</b><span>雨、滴水、远处金属声</span></div></div>
+      <div class="sound"><button onclick="sfx('boss')">▶</button><div><b>Boss 预警</b><span>低频脉动、机械感</span></div></div>
+      <div class="sound"><button onclick="sfx('pickup')">▶</button><div><b>稀有拾取</b><span>短促上行、有奖励感</span></div></div>
+      <div class="sound"><button onclick="sfx('ui')">▶</button><div><b>UI 确认</b><span>克制、不吵</span></div></div>
+    </div>
+
+    <div class="items" style="margin-top:16px">
+      <div class="item" data-id="D-01"><span class="id">D-01</span><h4>音乐整体情绪</h4><p><b>建议：</b>压抑、潮湿、带一点希望；不是纯热血。听上面的环境与 Boss 方向。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注，例如：更压抑 / 更有节奏"></div>
+      <div class="item" data-id="D-06"><span class="id">D-06</span><h4>音乐是否随战斗变化</h4><p><b>建议：</b>做轻量动态层，战斗时加入节奏与低频，脱战后回落。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+      <div class="item" data-id="D-13"><span class="id">D-13</span><h4>敌人预警音</h4><p><b>建议：</b>每种敌人有独特前摇音，不共用；玩家闭眼也能听出危险类型。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+      <div class="item" data-id="D-24"><span class="id">D-24</span><h4>语音范围</h4><p><b>建议：</b>首版只做呼吸、用力、受击等非语言人声；对话用无线电文字。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+      <div class="item" data-id="D-26"><span class="id">D-26</span><h4>震动反馈</h4><p><b>建议：</b>射击、受击、Boss 重击分级震动，可在设置中关闭。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+    </div>
+  </section>
+
+  <!-- 动画文本技术 -->
+  <section id="misc">
+    <div class="sec-head">
+      <h2>七、动画、文本与技术</h2>
+      <p>这几项没有成品图，先确认方向即可。</p>
+    </div>
+    <div class="compact">
+      <div class="item" data-id="E-01"><span class="id">E-01</span><h4>主角动作风格</h4><p><b>建议：</b>轻快、干脆，关键帧保留厚涂笔触；不做慢吞吞的重装感。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+      <div class="item" data-id="E-03"><span class="id">E-03</span><h4>翻滚表现</h4><p><b>建议：</b>12 帧、0.5 秒，团身清楚；无敌窗口 0.06–0.30 秒。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+      <div class="item" data-id="E-09"><span class="id">E-09</span><h4>过场形式</h4><p><b>建议：</b>静态厚涂插画 + 少量镜头运动，不做全动画，控制成本。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+      <div class="item" data-id="E-10"><span class="id">E-10</span><h4>奖励开启演出</h4><p><b>建议：</b>短动作 + 卡片展开，不超过 2 秒；不在交火中弹窗。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+      <div class="item" data-id="F-01"><span class="id">F-01</span><h4>主角是否说话</h4><p><b>建议：</b>少量短句，主要靠无线电回应；不做长篇独白。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+      <div class="item" data-id="F-02"><span class="id">F-02</span><h4>师长台词风格</h4><p><b>建议：</b>简短、克制，像旧式救援队长；不煽情、不长篇解释。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+      <div class="item" data-id="F-05"><span class="id">F-05</span><h4>整体语气</h4><p><b>建议：</b>军事、冷静、直接，不玩梗；文档逐渐暴露问题。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+      <div class="item" data-id="G-01"><span class="id">G-01</span><h4>首版设备目标</h4><p><b>建议：</b>手机横屏优先，最低 720p 等效，目标 60 fps；其他平台后续再说。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+      <div class="item" data-id="G-05"><span class="id">G-05</span><h4>字体授权</h4><p><b>建议：</b>2 套可商用字体；标题窄体工业感，正文高可读黑体。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+      <div class="item" data-id="G-07"><span class="id">G-07</span><h4>版权与商标</h4><p><b>建议：</b>公开前检查名称、符号、参考边界；所有音频原创或可商用授权。</p><div class="opts"><button data-s="pass">✅ 通过</button><button data-s="edit">✏️ 要改</button><button data-s="no">❌ 不要</button><button data-s="hold">❓ 待定</button></div><input class="note" placeholder="备注"></div>
+    </div>
+  </section>
+
+  <footer>
+    深绿回声 · 资产审核台 v0.1 · 结论只保存在本机浏览器；关闭前请点“导出结论”。完整 154 条文字版见《资产审核清单 v0.1》。
+  </footer>
+</div>
+
+<div class="toast" id="toast">已保存</div>
+
+<script>
+(function(){
+  const KEY = 'deepgreen_asset_review_v1';
+  const items = Array.from(document.querySelectorAll('.item[data-id]'));
+  const store = JSON.parse(localStorage.getItem(KEY) || '{}');
+  let onlyUnreviewed = false;
+
+  function save(){
+    localStorage.setItem(KEY, JSON.stringify(store));
+  }
+  function updateProgress(){
+    const done = items.filter(el => store[el.dataset.id] && store[el.dataset.id].status).length;
+    document.getElementById('pcount').textContent = `已审 ${done} / ${items.length}`;
+    document.getElementById('pbar').style.width = (items.length ? done/items.length*100 : 0) + '%';
+  }
+  function render(){
+    items.forEach(el=>{
+      const id = el.dataset.id;
+      const rec = store[id] || {};
+      el.querySelectorAll('.opts button').forEach(b=>{
+        b.classList.toggle('on', rec.status === b.dataset.s);
+      });
+      const note = el.querySelector('.note');
+      if(note && note.value !== (rec.note||'')) note.value = rec.note || '';
+      el.style.display = (onlyUnreviewed && rec.status) ? 'none' : '';
+    });
+  }
+  items.forEach(el=>{
+    const id = el.dataset.id;
+    el.querySelectorAll('.opts button').forEach(btn=>{
+      btn.addEventListener('click', ()=>{
+        const cur = store[id] || {};
+        cur.status = (cur.status === btn.dataset.s) ? '' : btn.dataset.s;
+        store[id] = cur; save(); render(); updateProgress();
+      });
+    });
+    const note = el.querySelector('.note');
+    if(note){
+      note.addEventListener('input', ()=>{
+        const cur = store[id] || {};
+        cur.note = note.value;
+        store[id] = cur; save();
+      });
+    }
+  });
+
+  document.getElementById('filterBtn').addEventListener('click', (e)=>{
+    onlyUnreviewed = !onlyUnreviewed;
+    e.target.textContent = onlyUnreviewed ? '显示全部' : '只看未审';
+    render();
+  });
+
+  document.getElementById('resetBtn').addEventListener('click', ()=>{
+    if(!confirm('清空本机所有审核结论？')) return;
+    Object.keys(store).forEach(k=>delete store[k]);
+    save(); render(); updateProgress(); toast('已清空');
+  });
+
+  document.getElementById('exportBtn').addEventListener('click', ()=>{
+    const label = {pass:'通过', edit:'要改', no:'不要', hold:'待定'};
+    const lines = ['深绿回声 资产审核结论', '导出时间：' + new Date().toLocaleString(), ''];
+    items.forEach(el=>{
+      const id = el.dataset.id;
+      const rec = store[id] || {};
+      if(!rec.status && !rec.note) return;
+      const t = el.querySelector('h4') ? el.querySelector('h4').textContent : '';
+      lines.push(`${id} ${label[rec.status]||'待定'}｜${t}${rec.note ? '｜备注：'+rec.note : ''}`);
+    });
+    const text = lines.join('\n');
+    const blob = new Blob([text], {type:'text/plain;charset=utf-8'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = '资产审核结论.txt';
+    a.click();
+    URL.revokeObjectURL(a.href);
+    if(navigator.clipboard){ navigator.clipboard.writeText(text).catch(()=>{}); }
+    toast('已导出并复制到剪贴板');
+  });
+
+  let tTimer;
+  function toast(msg){
+    const t = document.getElementById('toast');
+    t.textContent = msg; t.classList.add('show');
+    clearTimeout(tTimer); tTimer = setTimeout(()=>t.classList.remove('show'), 1800);
+  }
+
+  /* ---- audio sketches ---- */
+  let ctx;
+  function AC(){ ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); return ctx; }
+  function noiseBuffer(dur, rate){
+    const c = AC(), len = Math.floor(c.sampleRate * dur);
+    const buf = c.createBuffer(1, len, c.sampleRate);
+    const d = buf.getChannelData(0);
+    for(let i=0;i<len;i++) d[i] = (Math.random()*2-1);
+    return buf;
+  }
+  function noise(dur, freq, q, gain, type){
+    const c = AC(), src = c.createBufferSource();
+    src.buffer = noiseBuffer(dur, c.sampleRate);
+    const f = c.createBiquadFilter(); f.type = type||'lowpass'; f.frequency.value = freq; f.Q.value = q||1;
+    const g = c.createGain();
+    g.gain.setValueAtTime(gain, c.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + dur);
+    src.connect(f); f.connect(g); g.connect(c.destination);
+    src.start(); src.stop(c.currentTime + dur);
+  }
+  function tone(freq, dur, type, gain, slideTo, delay){
+    const c = AC(), o = c.createOscillator(), g = c.createGain();
+    const t0 = c.currentTime + (delay||0);
+    o.type = type||'sine'; o.frequency.setValueAtTime(freq, t0);
+    if(slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t0 + dur);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.linearRampToValueAtTime(gain, t0 + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+    o.connect(g); g.connect(c.destination);
+    o.start(t0); o.stop(t0 + dur + 0.02);
+  }
+  window.sfx = function(kind){
+    AC().resume();
+    if(kind === 'rifle'){ noise(0.09, 2600, 1.2, 0.28, 'bandpass'); tone(120, 0.07, 'square', 0.10, 70); }
+    if(kind === 'shotgun'){ noise(0.22, 900, 0.9, 0.34, 'lowpass'); tone(65, 0.18, 'sine', 0.18, 45); }
+    if(kind === 'rail'){ tone(420, 0.28, 'sawtooth', 0.06, 1800); tone(1400, 0.10, 'square', 0.10, 380, 0.28); noise(0.18, 4000, 2, 0.12, 'highpass'); }
+    if(kind === 'grenade'){ tone(90, 0.12, 'sine', 0.14, 55); noise(0.42, 500, 0.8, 0.26, 'lowpass'); }
+    if(kind === 'rain'){ noise(3.0, 1300, 0.6, 0.10, 'lowpass'); }
+    if(kind === 'boss'){ tone(52, 0.7, 'sawtooth', 0.09, 44); tone(52, 0.7, 'sawtooth', 0.09, 44, 0.8); }
+    if(kind === 'pickup'){ [523,659,784,1046].forEach((f,i)=>tone(f,0.16,'sine',0.07,null,i*0.07)); }
+    if(kind === 'ui'){ tone(880,0.07,'sine',0.05); tone(1174,0.09,'sine',0.05,null,0.08); }
+  };
+
+  render(); updateProgress();
+})();
+</script>
+</body>
+</html>
