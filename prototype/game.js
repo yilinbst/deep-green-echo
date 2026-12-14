@@ -62,6 +62,35 @@
     rollH: 81,
   };
 
+  const MINION_CAP = 2;
+  const MOD_SLOTS = 3;
+  const RECYCLE_FULL = 3;
+  const RECYCLE_MAG_KILLS = 12;
+
+  // 首关三候选固定为三个 I 级改件，都不改玩家基础能力。
+  const MOD_POOL = [
+    {
+      id: 'recycleMag', name: '回收弹仓 I', tier: 1, kind: 'mod',
+      effect: '特殊武器每累计击杀 12 个敌人，返还 1 发弹药',
+      cost: '',
+    },
+    {
+      id: 'rollSurplus', name: '翻滚余能 I', tier: 1, kind: 'mod',
+      effect: '翻滚结束后 1.5 秒内，射击间隔 ×0.92',
+      cost: '',
+    },
+    {
+      id: 'dangerInstinct', name: '险境直觉 I', tier: 1, kind: 'mod',
+      effect: '受击后 2 秒内，下一次伤害减 1；每 8 秒最多一次',
+      cost: '',
+    },
+  ];
+
+  const FIRST_RELIC = {
+    id: 'symbioticFilter', name: '共生滤芯', kind: 'relic',
+    effect: '所有恢复效果 +50%', cost: '最大生命 -1',
+  };
+
   // ---------- 状态 ----------
   let state = 'title'; // title | play | dead | pause | win
   let player;
@@ -74,9 +103,21 @@
   let boss = null;
   let beams = [];
   let hazards = [];
+  let platformShake = 0;
   let winTimer = 0;
   let deaths = 0;
   let hintsShown = {};
+  let build = {
+    mods: [],
+    relic: null,
+    support: { id: 'beacon', charges: 1, cd: 0 },
+    recycle: 0,
+    kills: 0,
+    rerollUsed: false,
+    weaponMk: { rifle: 1, shotgun: 1 },
+  };
+  let rewardNode = null;   // 精英哨戒炮清空后落下的改件容器
+  let rewardPanel = null;  // 暂停式三选一面板
   let camera = { x: 0 };
   let shake = 0;
   let deadTimer = 0;
@@ -113,6 +154,7 @@
       stance: 'stand', facing: 1, onGround: false, coyote: 0,
       hp: 5, maxHp: 5, invuln: 0, fireCd: 0, rollTime: 0, rollCd: 0,
       rollDir: 1, stanceCd: 0, preStance: 'stand', muzzle: 0,
+      surplus: 0, guardWindow: 0, guardCd: 0,
     };
     enemies = makeEnemies();
     bullets = [];
@@ -131,11 +173,23 @@
     boss = null;
     beams = [];
     hazards = [];
+    build = {
+      mods: [],
+      relic: null,
+      support: { id: 'beacon', charges: 1, cd: 0 },
+      recycle: 0,
+      kills: 0,
+      rerollUsed: false,
+      weaponMk: { rifle: 1, shotgun: 1 },
+    };
+    rewardNode = null;
+    rewardPanel = null;
     winTimer = 0;
     deaths = 0;
     hintsShown = {};
     camera.x = 0;
     shake = 0;
+    platformShake = 0;
     deadTimer = 0;
     weapon = 'rifle';
     ammo = 8;
@@ -154,12 +208,23 @@
       { type: 'walker', x: 1900, y: GROUND_Y, w: 70, h: 50, hp: 3, maxHp: 3, flash: 0, dead: false },
       { type: 'spitter', x: 2225, y: 480, w: 64, h: 76, hp: 4, maxHp: 4, flash: 0, dead: false, cd: 1.8, tele: 0 },
       { type: 'walker', x: 2720, y: GROUND_Y, w: 70, h: 50, hp: 3, maxHp: 3, flash: 0, dead: false },
-      { type: 'turret', x: 2900, y: GROUND_Y, w: 54, h: 64, hp: 5, maxHp: 5, flash: 0, dead: false, cd: 1.0, tele: 0 },
+      { type: 'turret', elite: true, x: 2900, y: GROUND_Y, w: 54, h: 64, hp: 8, maxHp: 8, flash: 0, dead: false, cd: 1.0, tele: 0, burstLeft: 0, burstCd: 0 },
       { type: 'walker', x: 3180, y: GROUND_Y, w: 70, h: 50, hp: 3, maxHp: 3, flash: 0, dead: false },
     ];
   }
 
   // ---------- 首关 Boss ----------
+  function aliveMinions() {
+    return enemies.filter(e => e.minion && !e.dead).length;
+  }
+
+  function makeMinion(x) {
+    return {
+      type: 'walker', minion: true, x, y: GROUND_Y, w: 70, h: 50,
+      hp: 3, maxHp: 3, flash: 0, dead: false,
+    };
+  }
+
   function spawnBoss() {
     boss = {
       type: 'boss', x: 3980, y: GROUND_Y, w: 170, h: 230,
@@ -173,16 +238,43 @@
   function startBossAttack(e) {
     const patterns = e.phase === 1
       ? ['low', 'high', 'volley']
-      : ['low', 'quakeRain', 'high', 'volley', 'low', 'volley'];
+      : ['low', 'quakeRain', 'sweep', 'high', 'pod', 'volley', 'stomp', 'volley'];
     e.attack = patterns[e.patternIndex % patterns.length];
     e.patternIndex += 1;
+
+    // 场上小怪已到上限时，荚囊改为酸液齐射，避免空放。
+    if (e.attack === 'pod' && aliveMinions() >= MINION_CAP) e.attack = 'volley';
+
     e.action = 'tele';
-    e.actionT = e.attack === 'quakeRain' ? 1.05 : (e.phase === 2 ? 0.72 : 0.9);
+    e.actionT = e.attack === 'quakeRain' ? 1.05
+      : e.attack === 'sweep' ? 1.1
+        : e.attack === 'stomp' ? 1.0
+          : e.attack === 'pod' ? 0.8
+            : (e.phase === 2 ? 0.72 : 0.9);
 
     if (e.attack === 'quakeRain') {
       const center = clamp(player.x, bossArena.left + 190, bossArena.right - 190);
       e.rainTargets = [center - 180, center, center + 180];
     }
+
+    if (e.attack === 'pod') {
+      const center = clamp(player.x, bossArena.left + 110, bossArena.right - 110);
+      e.podXs = [center - 90, center + 90];
+    }
+
+    if (e.attack === 'stomp') {
+      e.stompX = clamp(player.x, bossArena.left + 90, e.x - 140);
+    }
+  }
+
+  function spawnSweepBeam(e, kind) {
+    const beamY = kind === 'low' ? 620 : 575;
+    beams.push({
+      x1: e.x - 620, x2: e.x + 40, y: beamY,
+      life: 0.3, max: 0.3, hit: false,
+      color: kind === 'low' ? '#ff7a5c' : '#ffb15c',
+    });
+    burst(e.x - 80, beamY, '#ff9a6a', 8, 140);
   }
 
   function executeBossAttack(e) {
@@ -202,7 +294,7 @@
       for (const targetX of e.rainTargets) {
         hazards.push({ kind: 'acidMark', x: targetX, life: 0.98, max: 0.98 });
         bullets.push({
-          x: targetX, y: 260,
+          x: targetX, y: 150,
           vx: 0, vy: 60,
           r: 11, life: 2.5, friendly: false, damage: 1, grav: 900,
           color: '#b7e34a', acid: true,
@@ -214,6 +306,35 @@
       });
       burst(e.x - 80, GROUND_Y - 12, '#ff9a6a', 16, 210);
       shake = Math.max(shake, 8);
+      return;
+    }
+
+    if (e.attack === 'sweep') {
+      spawnSweepBeam(e, 'low');
+      e.pendingSweep = { t: 0.45 };
+      shake = Math.max(shake, 5);
+      return;
+    }
+
+    if (e.attack === 'pod') {
+      let spawned = 0;
+      for (const px of e.podXs) {
+        if (aliveMinions() >= MINION_CAP) break;
+        enemies.push(makeMinion(px));
+        spawned += 1;
+        burst(px, GROUND_Y - 24, '#b7e34a', 12, 170);
+      }
+      shake = Math.max(shake, spawned > 0 ? 6 : 3);
+      return;
+    }
+
+    if (e.attack === 'stomp') {
+      const rect = { x: e.stompX - 90, y: GROUND_Y - 60, w: 180, h: 60 };
+      if (overlapBox(rect, pbox())) hurtPlayer(2);
+      hazards.push({ kind: 'stompCrack', x: e.stompX, life: 0.35, max: 0.35 });
+      platformShake = 0.35;
+      burst(e.stompX, GROUND_Y - 8, '#ff9a6a', 20, 230);
+      shake = Math.max(shake, 12);
       return;
     }
 
@@ -248,6 +369,15 @@
     }
 
     e.vulnerable = Math.max(0, e.vulnerable - dt);
+
+    // 两段扫描：第一段结束后补第二段高位光束。
+    if (e.pendingSweep) {
+      e.pendingSweep.t -= dt;
+      if (e.pendingSweep.t <= 0) {
+        spawnSweepBeam(e, 'high');
+        e.pendingSweep = null;
+      }
+    }
 
     if (e.phase === 1 && e.hp <= e.maxHp * 0.5) {
       e.phase = 2;
@@ -398,6 +528,108 @@
     toastT = 1.6;
   }
 
+  // ---------- 改件 / 遗物 ----------
+  function hasMod(id) {
+    return build.mods.includes(id);
+  }
+
+  function modById(id) {
+    return MOD_POOL.find(m => m.id === id) || null;
+  }
+
+  function healPlayer(amount) {
+    const gain = build.relic === 'symbioticFilter' ? Math.ceil(amount * 1.5) : amount;
+    const before = player.hp;
+    player.hp = Math.min(player.maxHp, player.hp + gain);
+    return player.hp - before;
+  }
+
+  function grantRelic(relic) {
+    if (!relic || build.relic) return false;
+    build.relic = relic.id;
+    player.maxHp = Math.max(1, player.maxHp - 1);
+    player.hp = Math.min(player.hp, player.maxHp);
+    showToast('遗物：' + relic.name + ' · ' + relic.cost);
+    return true;
+  }
+
+  // 未拥有的候选优先占位；三张里重复过多时，重复卡自然被挤到后面。
+  function dealRewardCards() {
+    const unowned = MOD_POOL.filter(m => !hasMod(m.id));
+    const owned = MOD_POOL.filter(m => hasMod(m.id));
+    const picked = unowned.slice(0, MOD_SLOTS);
+    for (const m of owned) {
+      if (picked.length >= MOD_SLOTS) break;
+      picked.push(m);
+    }
+    return picked.map(m => ({
+      ...m,
+      duplicate: hasMod(m.id),
+      slotsFull: build.mods.length >= MOD_SLOTS,
+    }));
+  }
+
+  function nearReward() {
+    return !!rewardNode && !rewardNode.opened
+      && Math.abs(player.x - rewardNode.x) < 80
+      && Math.abs(player.y - GROUND_Y) < 120;
+  }
+
+  function openReward() {
+    if (state !== 'play' || !nearReward()) return false;
+    rewardPanel = {
+      cards: dealRewardCards(),
+      relic: build.relic ? null : FIRST_RELIC,
+      rerollUsed: false,
+      canReroll: build.recycle >= RECYCLE_FULL,
+    };
+    state = 'reward';
+    return true;
+  }
+
+  function closeReward() {
+    if (state !== 'reward' || !rewardPanel) return false;
+    rewardPanel = null;
+    state = 'play';
+    showToast('改件容器留在原地 · 靠近按 E 再开');
+    return true;
+  }
+
+  function chooseReward(index) {
+    if (state !== 'reward' || !rewardPanel) return false;
+    const card = rewardPanel.cards[index];
+    if (!card) return false;
+
+    if (card.duplicate) {
+      build.recycle = Math.min(RECYCLE_FULL, build.recycle + 1);
+      showToast('重复改件：' + card.name + ' → 回收 +' + build.recycle);
+    } else if (build.mods.length >= MOD_SLOTS) {
+      build.recycle = Math.min(RECYCLE_FULL, build.recycle + 1);
+      showToast('改件槽已满：' + card.name + ' → 回收 +' + build.recycle);
+    } else {
+      build.mods.push(card.id);
+      showToast('已装配：' + card.name);
+    }
+
+    if (rewardPanel.relic) grantRelic(rewardPanel.relic);
+    if (rewardNode) rewardNode.opened = true;
+    rewardPanel = null;
+    state = 'play';
+    return true;
+  }
+
+  function rerollReward() {
+    if (state !== 'reward' || !rewardPanel) return false;
+    if (!rewardPanel.canReroll || rewardPanel.rerollUsed) return false;
+    build.recycle = 0;
+    build.rerollUsed = true;
+    rewardPanel.rerollUsed = true;
+    rewardPanel.canReroll = false;
+    rewardPanel.cards = dealRewardCards();
+    showToast('回收满格 · 重掷一次');
+    return true;
+  }
+
   // ---------- 射击 ----------
   function shoulder() {
     const p = player;
@@ -477,25 +709,29 @@
     const p = player;
     const s = shoulder();
     const ang = currentAimAngle(s);
+    const cdScale = p.surplus > 0 ? 0.92 : 1;
     p.muzzle = 0.06;
 
     if (weapon === 'rifle') {
-      p.fireCd = 0.13;
+      p.fireCd = 0.13 * cdScale;
       bullets.push({
         x: s.x + Math.cos(ang) * 30, y: s.y + Math.sin(ang) * 30,
         vx: Math.cos(ang) * 1280, vy: Math.sin(ang) * 1280,
-        r: 4, life: 1.1, friendly: true, damage: 1, grav: 0, color: '#d8fff7',
+        r: 4, life: 1.1, friendly: true, damage: build.weaponMk.rifle >= 2 ? 2 : 1,
+        grav: 0, color: '#d8fff7', weapon: 'rifle',
       });
       burst(s.x + Math.cos(ang) * 34, s.y + Math.sin(ang) * 34, '#d8fff7', 3, 90);
     } else {
-      p.fireCd = 0.55;
+      p.fireCd = 0.55 * cdScale;
       ammo -= 1;
-      for (let i = -3; i <= 3; i++) {
+      const spreadMax = build.weaponMk.shotgun >= 2 ? 4 : 3;
+      for (let i = -spreadMax; i <= spreadMax; i++) {
         const a = ang + i * 0.085 + rand(-0.015, 0.015);
         bullets.push({
           x: s.x + Math.cos(a) * 28, y: s.y + Math.sin(a) * 28,
           vx: Math.cos(a) * 1080, vy: Math.sin(a) * 1080,
-          r: 3.5, life: 0.42, friendly: true, damage: 1, grav: 0, color: '#ffe0a8',
+          r: 3.5, life: 0.42, friendly: true, damage: 1, grav: 0,
+          color: '#ffe0a8', weapon: 'shotgun',
         });
       }
       shake = Math.max(shake, 4);
@@ -534,10 +770,26 @@
     }
 
     if (e.type === 'turret') {
+      // 精英哨戒炮：预警结束后打一轮三连发。
+      if (e.burstLeft > 0) {
+        e.burstCd -= dt;
+        if (e.burstCd <= 0) {
+          turretShot(e);
+          e.burstLeft -= 1;
+          e.burstCd = 0.11;
+        }
+      }
       e.cd -= dt;
       if (e.tele > 0) {
         e.tele -= dt;
-        if (e.tele <= 0) turretShot(e);
+        if (e.tele <= 0) {
+          if (e.elite) {
+            e.burstLeft = 3;
+            e.burstCd = 0;
+          } else {
+            turretShot(e);
+          }
+        }
       } else if (e.cd <= 0 && dist < 860 && los(e.x, e.y - e.h * 0.6, player.x, player.y - player.h * 0.6)) {
         e.tele = 0.5;
         e.cd = 1.9;
@@ -567,10 +819,25 @@
     if (state !== 'play') return;
     if (player.invuln > 0) return;
     if (player.rollTime > 0.20 && player.rollTime < 0.44) return;
-    player.hp -= n;
+
+    let dmg = n;
+    // 险境直觉：受击后开出一个 2 秒窗口，窗口内的下一次伤害减 1。
+    if (hasMod('dangerInstinct') && player.guardWindow > 0) {
+      dmg = Math.max(0, dmg - 1);
+      player.guardWindow = 0;
+      if (dmg === 0) showToast('险境直觉：吸收 1 点伤害');
+    }
+
+    player.hp -= dmg;
     player.invuln = 1.1;
     shake = Math.max(shake, 13);
     burst(player.x, player.y - player.h * 0.6, '#ff8a6a', 10, 210);
+
+    if (hasMod('dangerInstinct') && player.guardCd <= 0) {
+      player.guardCd = 8;
+      player.guardWindow = 2;
+    }
+
     if (player.hp <= 0) {
       player.hp = 0;
       state = 'dead';
@@ -601,6 +868,8 @@
     bullets = bullets.filter(b => b.friendly);
     beams = [];
     hazards = [];
+    for (const m of enemies) if (m.minion) m.dead = true;
+    if (boss) boss.pendingSweep = null;
     state = 'play';
     showToast(cp ? '从检查点重新连接' : '重新连接');
   }
@@ -660,6 +929,7 @@
     elapsed += dt;
     toastT = Math.max(0, toastT - dt);
     shake = Math.max(0, shake - dt * 45);
+    platformShake = Math.max(0, platformShake - dt);
 
     if (state === 'win') return;
     if (state === 'dead') {
@@ -676,6 +946,9 @@
     p.rollCd = Math.max(0, p.rollCd - dt);
     p.stanceCd = Math.max(0, p.stanceCd - dt);
     p.muzzle = Math.max(0, p.muzzle - dt);
+    p.surplus = Math.max(0, p.surplus - dt);
+    p.guardWindow = Math.max(0, p.guardWindow - dt);
+    p.guardCd = Math.max(0, p.guardCd - dt);
     jumpBuffer = Math.max(0, jumpBuffer - dt);
     manualFire = Math.max(0, manualFire - dt);
 
@@ -694,6 +967,7 @@
         const want = p.preStance;
         if (want === 'stand' && !canFit(PLAYER.hStand)) applyStance(canFit(PLAYER.hCrouch) ? 'crouch' : 'prone');
         else applyStance(want);
+        if (hasMod('rollSurplus')) p.surplus = 1.5;
       }
     } else {
       let ax = 0;
@@ -748,11 +1022,14 @@
       if (Math.abs(p.x - it.x) < 46 && Math.abs(p.y - it.y) < 100) {
         it.taken = true;
         if (it.type === 'ammo') { ammo = Math.min(16, ammo + 8); showToast('拾取：散射弹药 +8'); }
-        if (it.type === 'health') { p.hp = p.maxHp; showToast('拾取：急救喷雾 · 生命补满'); }
+        if (it.type === 'health') {
+          const gain = healPlayer(2);
+          showToast('拾取：急救喷雾 · 恢复 ' + gain + ' 格');
+        }
         if (it.type === 'cache') {
-          p.hp = p.maxHp;
+          const gain = healPlayer(2);
           ammo = Math.min(16, ammo + 8);
-          showToast('整备箱：生命与弹药补满');
+          showToast('整备箱：恢复 ' + gain + ' 格 · 弹药 +8');
         }
         burst(it.x, it.y - 30, it.type === 'ammo' ? '#ffe0a8' : it.type === 'cache' ? '#e8843c' : '#7dffb0', 12, 160);
       }
@@ -779,6 +1056,7 @@
       { x: 850, key: 'crouch', text: 'S 蹲下，低矮通道必须蹲着过' },
       { x: 1180, key: 'fire', text: '按 J 开火；辅助锁定只锁前方' },
       { x: 1600, key: 'checkpoint', text: '检查点会补满生命与特殊弹药' },
+      { x: 2800, key: 'elite', text: '精英哨戒炮守着一件改件，清空后靠近按 E' },
       { x: 3280, key: 'boss', text: '前方有大型感染信号，先整备' },
     ];
     for (const h of hints) {
@@ -832,12 +1110,30 @@
               e.dead = true;
               burst(e.x, e.y - e.h / 2, e.type === 'turret' ? '#ff9a6a' : e.type === 'boss' ? '#57d0c3' : '#b7e34a', e.type === 'boss' ? 40 : 18, e.type === 'boss' ? 320 : 220);
               shake = Math.max(shake, e.type === 'boss' ? 13 : 5);
+
+              // 回收弹仓：特殊武器累计击杀 12 个返还 1 发。
+              if (b.weapon === 'shotgun' && hasMod('recycleMag') && !e.minion) {
+                build.kills += 1;
+                if (build.kills >= RECYCLE_MAG_KILLS) {
+                  build.kills -= RECYCLE_MAG_KILLS;
+                  ammo = Math.min(16, ammo + 1);
+                  showToast('回收弹仓：返还 1 发散射弹药');
+                }
+              }
+
+              if (e.type === 'turret' && e.elite && !rewardNode) {
+                rewardNode = { x: e.x, y: GROUND_Y, opened: false };
+                showToast('精英哨戒炮已清空 · 改件容器落地');
+              }
+
               if (e.type === 'boss') {
                 bossArena.cleared = true;
                 beams = [];
                 hazards = [];
+                for (const m of enemies) if (m.minion) m.dead = true;
+                build.weaponMk[weapon] = 2;
                 winTimer = 1.8;
-                showToast('回响救援机已沉默');
+                showToast('回响救援机已沉默 · ' + (weapon === 'rifle' ? '脉冲步枪' : '弧光散射') + ' MK II');
               }
             }
             break;
@@ -1000,11 +1296,12 @@
     ctx.textAlign = 'center';
     ctx.fillText('低矮通道 · 蹲下通过', 1025, 492);
 
+    const pj = platformShake > 0 ? Math.sin(elapsed * 70) * 4 : 0;
     for (const p of platforms) {
       ctx.fillStyle = '#3b5346';
-      ctx.fillRect(p.x, p.y, p.w, p.h);
+      ctx.fillRect(p.x, p.y + pj, p.w, p.h);
       ctx.fillStyle = '#88a892';
-      ctx.fillRect(p.x, p.y, p.w, 4);
+      ctx.fillRect(p.x, p.y + pj, p.w, 4);
     }
 
     // 检查点
@@ -1075,6 +1372,69 @@
       ctx.restore();
     }
 
+    // 二阶段：两段扫描预警（先跳低位，再卧高位）
+    if (boss && !boss.dead && boss.action === 'tele' && boss.attack === 'sweep') {
+      const pulse = 0.5 + Math.sin(elapsed * 20) * 0.25;
+      ctx.save();
+      ctx.globalAlpha = pulse;
+      ctx.setLineDash([18, 10]);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#ff7a5c';
+      ctx.beginPath();
+      ctx.moveTo(bossArena.left, 620);
+      ctx.lineTo(boss.x, 620);
+      ctx.stroke();
+      ctx.strokeStyle = '#ffb15c';
+      ctx.beginPath();
+      ctx.moveTo(bossArena.left, 575);
+      ctx.lineTo(boss.x, 575);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#ffe0a8';
+      ctx.font = '600 14px "PingFang SC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('先跳过低位 · 再卧倒躲高位', boss.x - 320, 545);
+      ctx.restore();
+    }
+
+    // 二阶段：荚囊落点
+    if (boss && !boss.dead && boss.action === 'tele' && boss.attack === 'pod') {
+      const pulse = 0.55 + Math.sin(elapsed * 16) * 0.2;
+      ctx.save();
+      ctx.globalAlpha = pulse;
+      ctx.fillStyle = 'rgba(183,227,74,.22)';
+      ctx.strokeStyle = '#b7e34a';
+      ctx.lineWidth = 2;
+      for (const px of boss.podXs) {
+        ctx.beginPath();
+        ctx.ellipse(px, GROUND_Y - 2, 40, 11, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#ffe0a8';
+      ctx.font = '600 14px "PingFang SC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('荚囊投放 · 离开阴影', boss.podXs[0] + 90, GROUND_Y - 70);
+      ctx.restore();
+    }
+
+    // 二阶段：重踩落点
+    if (boss && !boss.dead && boss.action === 'tele' && boss.attack === 'stomp') {
+      const pulse = 0.45 + Math.sin(elapsed * 22) * 0.25;
+      ctx.save();
+      ctx.globalAlpha = pulse;
+      ctx.fillStyle = 'rgba(255,122,92,.22)';
+      ctx.fillRect(boss.stompX - 90, GROUND_Y - 60, 180, 60);
+      ctx.strokeStyle = '#ff7a5c';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(boss.stompX - 90, GROUND_Y - 60, 180, 60);
+      ctx.fillStyle = '#ffe0a8';
+      ctx.font = '600 14px "PingFang SC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('重踩 · 离开落点', boss.stompX, GROUND_Y - 76);
+      ctx.restore();
+    }
+
     for (const h of hazards) {
       if (h.kind === 'acidMark') {
         drawAcidMark(h.x, 0.25 + 0.65 * (h.life / h.max));
@@ -1090,6 +1450,18 @@
         ctx.lineTo(h.x + 26, GROUND_Y);
         ctx.closePath();
         ctx.fill();
+        ctx.restore();
+      } else if (h.kind === 'stompCrack') {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, h.life / h.max);
+        ctx.strokeStyle = '#ff9a6a';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        for (let i = -2; i <= 2; i += 1) {
+          ctx.moveTo(h.x + i * 26, GROUND_Y);
+          ctx.lineTo(h.x + i * 26 + 14, GROUND_Y - 26 - Math.abs(i) * 4);
+        }
+        ctx.stroke();
         ctx.restore();
       }
     }
@@ -1110,6 +1482,27 @@
       ctx.font = '700 14px "PingFang SC", sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(isCache ? '补' : isAmmo ? '弹' : '+', it.x, it.y - 14 + bob);
+    }
+
+    // 改件容器（精英哨戒炮掉落）
+    if (rewardNode && !rewardNode.opened) {
+      const bob = Math.sin(elapsed * 2.4) * 3;
+      const near = nearReward();
+      ctx.fillStyle = '#26302a';
+      rr(rewardNode.x - 26, GROUND_Y - 46 + bob, 52, 46, 6);
+      ctx.fill();
+      ctx.strokeStyle = near ? '#ffe0a8' : '#b7e34a';
+      ctx.lineWidth = near ? 3 : 2;
+      ctx.stroke();
+      ctx.fillStyle = '#b7e34a';
+      ctx.font = '700 16px "PingFang SC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('件', rewardNode.x, GROUND_Y - 16 + bob);
+      if (near) {
+        ctx.fillStyle = '#ffe0a8';
+        ctx.font = '600 14px "PingFang SC", sans-serif';
+        ctx.fillText('按 E 开启改件容器', rewardNode.x, GROUND_Y - 62);
+      }
     }
 
     for (const e of enemies) if (!e.dead) drawEnemy(e);
@@ -1213,6 +1606,19 @@
       ctx.beginPath();
       ctx.arc(x, y - 40, 8, 0, Math.PI * 2);
       ctx.fill();
+      if (e.elite) {
+        // 精英标记：外圈与三连发提示
+        const pulse = 0.6 + Math.sin(elapsed * 6) * 0.25;
+        ctx.globalAlpha = pulse;
+        ctx.strokeStyle = '#e8843c';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(x - 32, y - 56, 64, 58);
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#ffbd86';
+        ctx.font = '600 12px "PingFang SC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('精英', x, y - 66);
+      }
       if (e.tele > 0) {
         ctx.strokeStyle = 'rgba(255,122,92,.75)';
         ctx.lineWidth = 2;
@@ -1444,11 +1850,27 @@
     }
     ctx.fillStyle = '#cfd8ce';
     ctx.font = '600 14px "PingFang SC", sans-serif';
-    ctx.fillText(weapon === 'rifle' ? '脉冲步枪 · 无限' : '弧光散射 · ' + ammo + ' 发', 26, 62);
+    const mkLabel = build.weaponMk[weapon] >= 2 ? ' MK II' : '';
+    ctx.fillText(weapon === 'rifle' ? '脉冲步枪 · 无限' + mkLabel : '弧光散射 · ' + ammo + ' 发' + mkLabel, 26, 62);
 
     const stanceName = player.stance === 'stand' ? '站' : player.stance === 'crouch' ? '蹲' : '卧';
     ctx.fillStyle = '#9faa9f';
     ctx.fillText('姿态：' + stanceName + (player.rollTime > 0 ? ' · 翻滚' : ''), 26, 86);
+
+    // 已装配改件与遗物
+    ctx.font = '600 12px "PingFang SC", sans-serif';
+    if (build.mods.length) {
+      const names = build.mods.map(id => (modById(id) || { name: id }).name);
+      ctx.fillStyle = '#b7e34a';
+      ctx.fillText('改件：' + names.join(' · '), 26, 108);
+    } else {
+      ctx.fillStyle = 'rgba(159,170,159,.55)';
+      ctx.fillText('改件：0 / ' + MOD_SLOTS, 26, 108);
+    }
+    if (build.relic) {
+      ctx.fillStyle = '#57d0c3';
+      ctx.fillText('遗物：共生滤芯 · 恢复 +50% · 生命 -1', 26, 126);
+    }
 
     // 任务提示
     ctx.textAlign = 'center';
@@ -1565,7 +1987,135 @@
     ctx.textBaseline = 'alphabetic';
   }
 
+  const REWARD_CARD = { w: 300, h: 300, gap: 32, y: 220 };
+
+  function rewardCardRect(i) {
+    const total = REWARD_CARD.w * 3 + REWARD_CARD.gap * 2;
+    const startX = W / 2 - total / 2;
+    return {
+      x: startX + i * (REWARD_CARD.w + REWARD_CARD.gap),
+      y: REWARD_CARD.y, w: REWARD_CARD.w, h: REWARD_CARD.h,
+    };
+  }
+
+  function wrapText(text, x, y, maxW, lh) {
+    ctx.textAlign = 'left';
+    let line = '';
+    let cy = y;
+    for (const ch of text) {
+      const test = line + ch;
+      if (ctx.measureText(test).width > maxW && line) {
+        ctx.fillText(line, x, cy);
+        line = ch;
+        cy += lh;
+      } else {
+        line = test;
+      }
+    }
+    if (line) ctx.fillText(line, x, cy);
+  }
+
+  function drawRewardPanel() {
+    ctx.fillStyle = 'rgba(6,10,8,.86)';
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#e9e5d9';
+    ctx.font = '700 32px "PingFang SC", sans-serif';
+    ctx.fillText('改件三选一', W / 2, 138);
+    ctx.fillStyle = '#9faa9f';
+    ctx.font = '14px "PingFang SC", sans-serif';
+    ctx.fillText('按 1 / 2 / 3 选取 · Esc 暂离（容器留在原地）', W / 2, 172);
+
+    rewardPanel.cards.forEach((c, i) => {
+      const r = rewardCardRect(i);
+      const accent = c.duplicate || c.slotsFull ? '#d9b25a' : '#57d0c3';
+      ctx.fillStyle = 'rgba(22,32,26,.96)';
+      rr(r.x, r.y, r.w, r.h, 14);
+      ctx.fill();
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#e9e5d9';
+      ctx.font = '700 20px "PingFang SC", sans-serif';
+      ctx.fillText(c.name, r.x + 24, r.y + 46);
+
+      for (let k = 0; k < c.tier; k += 1) {
+        ctx.fillStyle = '#57d0c3';
+        ctx.fillRect(r.x + 24 + k * 14, r.y + 60, 8, 4);
+      }
+
+      ctx.fillStyle = '#cfd8ce';
+      ctx.font = '14px "PingFang SC", sans-serif';
+      wrapText(c.effect, r.x + 24, r.y + 104, r.w - 48, 22);
+
+      if (c.cost) {
+        ctx.fillStyle = '#ff9a6a';
+        ctx.font = '600 13px "PingFang SC", sans-serif';
+        ctx.fillText('代价：' + c.cost, r.x + 24, r.y + r.h - 82);
+      }
+
+      ctx.fillStyle = c.duplicate ? '#d9b25a' : c.slotsFull ? '#ff9a6a' : '#7dffb0';
+      ctx.font = '600 13px "PingFang SC", sans-serif';
+      ctx.fillText(
+        c.duplicate ? '已有 → 转化为回收 +1' : c.slotsFull ? '槽位已满 → 回收 +1' : '新改件 · 占用 1 槽',
+        r.x + 24, r.y + r.h - 52,
+      );
+
+      ctx.fillStyle = '#9faa9f';
+      ctx.fillText('按 ' + (i + 1) + ' 选取', r.x + 24, r.y + r.h - 24);
+
+      ctx.fillStyle = 'rgba(87,208,195,.14)';
+      rr(r.x + r.w - 62, r.y + 20, 38, 26, 6);
+      ctx.fill();
+      ctx.fillStyle = '#57d0c3';
+      ctx.textAlign = 'center';
+      ctx.font = '700 15px "PingFang SC", sans-serif';
+      ctx.fillText(String(i + 1), r.x + r.w - 43, r.y + 38);
+    });
+
+    // 遗物：随本次改件一起生效
+    const relicY = 566;
+    ctx.textAlign = 'center';
+    if (rewardPanel.relic) {
+      const relic = rewardPanel.relic;
+      ctx.fillStyle = 'rgba(24,36,32,.96)';
+      rr(W / 2 - 320, relicY, 640, 76, 12);
+      ctx.fill();
+      ctx.strokeStyle = '#57d0c3';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = '#a9eee3';
+      ctx.font = '600 16px "PingFang SC", sans-serif';
+      ctx.fillText('附带遗物：' + relic.name + ' · ' + relic.effect, W / 2, relicY + 30);
+      ctx.fillStyle = '#ff9a6a';
+      ctx.font = '600 14px "PingFang SC", sans-serif';
+      ctx.fillText('代价：' + relic.cost + '（选取任意改件后同时生效）', W / 2, relicY + 56);
+    } else {
+      ctx.fillStyle = '#9faa9f';
+      ctx.font = '600 14px "PingFang SC", sans-serif';
+      ctx.fillText('遗物槽已占用：共生滤芯', W / 2, relicY + 36);
+    }
+
+    ctx.textAlign = 'center';
+    ctx.font = '600 13px "PingFang SC", sans-serif';
+    if (rewardPanel.canReroll && !rewardPanel.rerollUsed) {
+      ctx.fillStyle = '#ffe0a8';
+      ctx.fillText('回收格已满 · 按 T 重掷一次（清空回收格）', W / 2, 668);
+    } else {
+      ctx.fillStyle = 'rgba(159,170,159,.7)';
+      ctx.fillText('回收格 ' + build.recycle + ' / ' + RECYCLE_FULL + ' · 重复改件会转化为回收', W / 2, 668);
+    }
+  }
+
   function drawOverlay() {
+    if (state === 'reward' && rewardPanel) {
+      drawRewardPanel();
+      return;
+    }
+
     if (state === 'title') {
       ctx.fillStyle = 'rgba(8,12,10,.78)';
       ctx.fillRect(0, 0, W, H);
@@ -1689,12 +2239,24 @@
     if (state === 'win') { resetGame(); return; }
     if (state === 'dead') { respawn(); return; }
     if (state === 'pause') { state = 'play'; return; }
+    if (state === 'reward') {
+      for (let i = 0; i < rewardPanel.cards.length; i += 1) {
+        if (pointInRect(p.x, p.y, rewardCardRect(i))) { chooseReward(i); return; }
+      }
+      return;
+    }
     if (state !== 'play') return;
 
     // 索敌模式切换
     if (p.x > W - 280 && p.y < 64) {
       cycleAimMode();
       return;
+    }
+
+    // 改件容器：靠近后点击即可开启（触屏友好）
+    if (nearReward()) {
+      const sx = rewardNode.x - camera.x;
+      if (Math.abs(p.x - sx) < 70 && p.y > 500) { openReward(); return; }
     }
 
     if (IS_TOUCH && p.x < 560 && p.y > 380) {
@@ -1749,6 +2311,14 @@
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
     if (startFromTitle()) return;
     if (e.code === 'KeyR') { resetGame(); return; }
+    if (state === 'reward') {
+      if (e.code === 'Escape') { closeReward(); return; }
+      if (e.code === 'Digit1' || e.code === 'Numpad1') { chooseReward(0); return; }
+      if (e.code === 'Digit2' || e.code === 'Numpad2') { chooseReward(1); return; }
+      if (e.code === 'Digit3' || e.code === 'Numpad3') { chooseReward(2); return; }
+      if (e.code === 'KeyT') { rerollReward(); return; }
+      return;
+    }
     if (state === 'win') return;
     if (e.code === 'KeyP') {
       if (state === 'play') state = 'pause';
@@ -1762,6 +2332,12 @@
     if (e.code === 'KeyJ') keys.fire = true;
     if (e.code === 'KeyK' && !e.repeat) switchWeapon();
     if (e.code === 'KeyV' && !e.repeat) cycleAimMode();
+    if (e.code === 'KeyE' && !e.repeat) openReward();
+    if (e.code === 'KeyG' && !e.repeat && state === 'play') {
+      if (!rewardNode) rewardNode = { x: player.x, y: GROUND_Y, opened: false };
+      player.x = rewardNode.x;
+      openReward();
+    }
     if (e.code === 'KeyB' && !e.repeat && state === 'play') {
       player.x = 3450;
       player.y = GROUND_Y;
@@ -1806,6 +2382,39 @@
     joy.dx = 0;
     if (state === 'play') state = 'pause';
   });
+
+  // 调试导出：只给自动化测试读取状态与驱动动作，不参与游戏逻辑。
+  window.__DGE__ = {
+    resetGame, respawn, spawnBoss, startBossAttack, executeBossAttack, bossUpdate,
+    update, updateBullets, updateBeams, updateHazards, updateAimTarget,
+    tryJump, roll, cycleStance, applyStance, canFit, shoot, switchWeapon, cycleAimMode, hurtPlayer,
+    openReward, closeReward, chooseReward, rerollReward, healPlayer, dealRewardCards, nearReward,
+    drawWorld, drawHUD, drawOverlay,
+    get state() { return state; },
+    get player() { return player; },
+    get boss() { return boss; },
+    get enemies() { return enemies; },
+    get bullets() { return bullets; },
+    get hazards() { return hazards; },
+    get beams() { return beams; },
+    get bossArena() { return bossArena; },
+    get pickups() { return pickups; },
+    get checkpoints() { return checkpoints; },
+    get winTimer() { return winTimer; },
+    get platformShake() { return platformShake; },
+    get minionCap() { return MINION_CAP; },
+    get weapon() { return weapon; },
+    get ammo() { return ammo; },
+    get aimMode() { return aimMode; },
+    get aimTarget() { return aimTarget; },
+    get build() { return build; },
+    get rewardNode() { return rewardNode; },
+    get rewardPanel() { return rewardPanel; },
+    get modPool() { return MOD_POOL; },
+    get firstRelic() { return FIRST_RELIC; },
+    get toastText() { return toastText; },
+    get camera() { return camera; },
+  };
 
   // 初始化
   resetGame();
