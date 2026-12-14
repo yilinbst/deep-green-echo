@@ -1,10 +1,12 @@
-/* 深绿回声 · 灰盒原型 v0.3.2
+/* 深绿回声 · 灰盒原型 v0.4
+ * v0.4：首关加入精英哨戒炮与改件三选一（三个 I 级候选 + 共生滤芯遗物），Boss 击破给 MK II；
+ *       补齐 Boss 剩余三招（两段扫描、投放荚囊、重踩）；新增程序化音效与静音开关。
  * v0.3.2：第二阶段新增“酸雨落点 + 地面震荡波”组合。
  * v0.3.1：Boss 调参——100 HP、更长预警、核心过热窗口、场内急救。
  * v0.3：第一关完整段落，含双检查点、Boss 前整备与「回响救援机」两阶段战。
  * v0.2：默认辅助锁定 + 手动射击；V 切换 辅助 / 全自动 / 关闭。
  * 目标：只验证核心手感，不接正式美术。
- * 键盘：A/D 移动，Space 跳，Shift 翻滚，S 蹲/卧，J 射击，K 切枪，R 重开，P 暂停；B/N Boss 调试
+ * 键盘：A/D 移动，Space 跳，Shift 翻滚，S 蹲/卧，J 射击，K 切枪，E 开改件，M 静音，R 重开，P 暂停；B/N/G Boss 与改件调试
  * 触屏：左下摇杆，右下跳跃/翻滚/蹲伏/切枪/射击
  */
 (() => {
@@ -252,6 +254,12 @@
           : e.attack === 'pod' ? 0.8
             : (e.phase === 2 ? 0.72 : 0.9);
 
+    // 预警音：三种招式必须能在闭眼时分辨。
+    if (e.attack === 'low') sfx('warnLow');
+    else if (e.attack === 'high') sfx('warnHigh');
+    else if (e.attack === 'sweep') sfx('warnSweep');
+    else if (e.attack === 'quakeRain') sfx('warnAcid');
+
     if (e.attack === 'quakeRain') {
       const center = clamp(player.x, bossArena.left + 190, bossArena.right - 190);
       e.rainTargets = [center - 180, center, center + 180];
@@ -324,6 +332,7 @@
         spawned += 1;
         burst(px, GROUND_Y - 24, '#b7e34a', 12, 170);
       }
+      sfx('pod');
       shake = Math.max(shake, spawned > 0 ? 6 : 3);
       return;
     }
@@ -333,6 +342,7 @@
       if (overlapBox(rect, pbox())) hurtPlayer(2);
       hazards.push({ kind: 'stompCrack', x: e.stompX, life: 0.35, max: 0.35 });
       platformShake = 0.35;
+      sfx('stomp');
       burst(e.stompX, GROUND_Y - 8, '#ff9a6a', 20, 230);
       shake = Math.max(shake, 12);
       return;
@@ -400,6 +410,7 @@
         e.action = 'recover';
         e.actionT = e.phase === 2 ? 0.55 : 0.75;
         e.vulnerable = 1.4;
+        sfx('overheat');
       } else {
         e.action = 'idle';
         e.actionT = e.phase === 2 ? 0.85 : 1.0;
@@ -584,6 +595,7 @@
       canReroll: build.recycle >= RECYCLE_FULL,
     };
     state = 'reward';
+    sfx('card');
     return true;
   }
 
@@ -627,6 +639,126 @@
     rewardPanel.canReroll = false;
     rewardPanel.cards = dealRewardCards();
     showToast('回收满格 · 重掷一次');
+    return true;
+  }
+
+  // ---------- 音效（全部程序化合成，不引入素材） ----------
+  let audioCtx = null;
+  let audioMaster = null;
+  let muted = false;
+  let noiseBuf = null;
+  const lastSfxAt = {};
+
+  function ensureAudio() {
+    if (audioCtx) return audioCtx;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    try {
+      audioCtx = new AC();
+      audioMaster = audioCtx.createGain();
+      audioMaster.gain.value = 0.5;
+      audioMaster.connect(audioCtx.destination);
+    } catch (err) {
+      audioCtx = null;
+    }
+    return audioCtx;
+  }
+
+  // 浏览器要求用户手势后才能出声：首次按键 / 触屏时解锁。
+  function resumeAudio() {
+    if (muted) return;
+    const c = ensureAudio();
+    if (c && c.state === 'suspended') c.resume();
+  }
+
+  function toggleMute() {
+    muted = !muted;
+    showToast(muted ? '音效：已静音（M 恢复）' : '音效：开启');
+    return muted;
+  }
+
+  function tone(freq, dur, opt) {
+    const o = opt || {};
+    const c = audioCtx;
+    if (!c) return;
+    const t0 = c.currentTime + (o.delay || 0);
+    const osc = c.createOscillator();
+    const g = c.createGain();
+    osc.type = o.type || 'sine';
+    osc.frequency.setValueAtTime(freq, t0);
+    if (o.to) osc.frequency.exponentialRampToValueAtTime(Math.max(20, o.to), t0 + dur);
+    const peak = o.gain === undefined ? 0.18 : o.gain;
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.linearRampToValueAtTime(peak, t0 + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    osc.connect(g);
+    g.connect(audioMaster);
+    osc.start(t0);
+    osc.stop(t0 + dur + 0.02);
+  }
+
+  function noise(dur, opt) {
+    const o = opt || {};
+    const c = audioCtx;
+    if (!c) return;
+    const t0 = c.currentTime + (o.delay || 0);
+    if (!noiseBuf) {
+      const len = Math.max(1, Math.floor(c.sampleRate * 0.4));
+      noiseBuf = c.createBuffer(1, len, c.sampleRate);
+      const data = noiseBuf.getChannelData(0);
+      for (let i = 0; i < len; i += 1) data[i] = Math.random() * 2 - 1;
+    }
+    const src = c.createBufferSource();
+    src.buffer = noiseBuf;
+    const bp = c.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = o.filter || 1200;
+    bp.Q.value = o.q === undefined ? 0.8 : o.q;
+    const g = c.createGain();
+    const peak = o.gain === undefined ? 0.2 : o.gain;
+    g.gain.setValueAtTime(peak, t0);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(audioMaster);
+    src.start(t0);
+    src.stop(t0 + dur + 0.02);
+  }
+
+  // 预警音必须闭眼可分：低位单声低鸣 / 高位双声高鸣 / 酸雨三连滴落 + 低频嗡鸣。
+  const SFX = {
+    rifle() { noise(0.09, { gain: 0.18, filter: 1800, q: 1.2 }); tone(180, 0.09, { type: 'square', gain: 0.10, to: 90 }); },
+    shotgun() { noise(0.22, { gain: 0.26, filter: 900, q: 0.7 }); tone(110, 0.2, { type: 'sawtooth', gain: 0.14, to: 60 }); },
+    hitFlesh() { noise(0.1, { gain: 0.16, filter: 420, q: 1.4 }); tone(140, 0.08, { type: 'sine', gain: 0.08, to: 80 }); },
+    hitShell() { noise(0.07, { gain: 0.14, filter: 2600, q: 2.4 }); tone(880, 0.06, { type: 'triangle', gain: 0.07, to: 620 }); },
+    hurt() { tone(72, 0.34, { type: 'sine', gain: 0.26, to: 44 }); noise(0.18, { gain: 0.12, filter: 320, q: 0.8 }); },
+    warnLow() { tone(196, 0.26, { type: 'sine', gain: 0.22, to: 180 }); },
+    warnHigh() { tone(523, 0.1, { type: 'square', gain: 0.11 }); tone(659, 0.1, { type: 'square', gain: 0.11, delay: 0.16 }); },
+    warnSweep() { tone(196, 0.24, { type: 'sine', gain: 0.2, to: 180 }); tone(523, 0.09, { type: 'square', gain: 0.1, delay: 0.34 }); tone(659, 0.09, { type: 'square', gain: 0.1, delay: 0.45 }); },
+    warnAcid() { for (let i = 0; i < 3; i += 1) tone(660 + i * 70, 0.09, { type: 'sine', gain: 0.1, delay: i * 0.15 }); tone(58, 0.5, { type: 'sawtooth', gain: 0.1, to: 46 }); },
+    pod() { noise(0.24, { gain: 0.24, filter: 220, q: 0.6 }); tone(64, 0.26, { type: 'sine', gain: 0.22, to: 40 }); },
+    stomp() { noise(0.3, { gain: 0.3, filter: 160, q: 0.7 }); tone(52, 0.34, { type: 'sine', gain: 0.28, to: 34 }); },
+    overheat() { tone(523, 0.12, { type: 'triangle', gain: 0.12 }); tone(784, 0.16, { type: 'triangle', gain: 0.14, delay: 0.1 }); },
+    checkpoint() { [523, 659, 784].forEach((f, i) => tone(f, 0.34, { type: 'sine', gain: 0.1, delay: i * 0.05 })); },
+    card() { noise(0.08, { gain: 0.1, filter: 3200, q: 1.6 }); tone(392, 0.12, { type: 'triangle', gain: 0.08, to: 587 }); },
+    pickupAmmo() { tone(740, 0.1, { type: 'triangle', gain: 0.12 }); },
+    pickupHealth() { tone(587, 0.12, { type: 'sine', gain: 0.12 }); },
+    pickupCache() { tone(880, 0.12, { type: 'sine', gain: 0.12 }); tone(1174, 0.12, { type: 'sine', gain: 0.1, delay: 0.07 }); },
+  };
+
+  // 连续命中同一个目标时做 30 ms 节流，避免叠成噪音。
+  const SFX_THROTTLE = { rifle: 0.03, shotgun: 0.05, hitFlesh: 0.03, hitShell: 0.03, hurt: 0.08 };
+
+  function sfx(name) {
+    if (muted) return false;
+    if (!ensureAudio()) return false;
+    const play = SFX[name];
+    if (!play) return false;
+    const now = audioCtx.currentTime;
+    const gap = SFX_THROTTLE[name] || 0;
+    if (gap && lastSfxAt[name] !== undefined && now - lastSfxAt[name] < gap) return false;
+    lastSfxAt[name] = now;
+    play();
     return true;
   }
 
@@ -714,6 +846,7 @@
 
     if (weapon === 'rifle') {
       p.fireCd = 0.13 * cdScale;
+      sfx('rifle');
       bullets.push({
         x: s.x + Math.cos(ang) * 30, y: s.y + Math.sin(ang) * 30,
         vx: Math.cos(ang) * 1280, vy: Math.sin(ang) * 1280,
@@ -724,6 +857,7 @@
     } else {
       p.fireCd = 0.55 * cdScale;
       ammo -= 1;
+      sfx('shotgun');
       const spreadMax = build.weaponMk.shotgun >= 2 ? 4 : 3;
       for (let i = -spreadMax; i <= spreadMax; i++) {
         const a = ang + i * 0.085 + rand(-0.015, 0.015);
@@ -831,6 +965,7 @@
     player.hp -= dmg;
     player.invuln = 1.1;
     shake = Math.max(shake, 13);
+    sfx('hurt');
     burst(player.x, player.y - player.h * 0.6, '#ff8a6a', 10, 210);
 
     if (hasMod('dangerInstinct') && player.guardCd <= 0) {
@@ -996,6 +1131,7 @@
         p.hp = p.maxHp;
         ammo = Math.max(ammo, 8);
         showToast('检查点已激活 · 生命与弹药补满');
+        sfx('checkpoint');
         burst(cp.x, GROUND_Y - 70, '#e8843c', 18, 180);
       }
     }
@@ -1021,15 +1157,17 @@
       if (it.taken) continue;
       if (Math.abs(p.x - it.x) < 46 && Math.abs(p.y - it.y) < 100) {
         it.taken = true;
-        if (it.type === 'ammo') { ammo = Math.min(16, ammo + 8); showToast('拾取：散射弹药 +8'); }
+        if (it.type === 'ammo') { ammo = Math.min(16, ammo + 8); showToast('拾取：散射弹药 +8'); sfx('pickupAmmo'); }
         if (it.type === 'health') {
           const gain = healPlayer(2);
           showToast('拾取：急救喷雾 · 恢复 ' + gain + ' 格');
+          sfx('pickupHealth');
         }
         if (it.type === 'cache') {
           const gain = healPlayer(2);
           ammo = Math.min(16, ammo + 8);
           showToast('整备箱：恢复 ' + gain + ' 格 · 弹药 +8');
+          sfx('pickupCache');
         }
         burst(it.x, it.y - 30, it.type === 'ammo' ? '#ffe0a8' : it.type === 'cache' ? '#e8843c' : '#7dffb0', 12, 160);
       }
@@ -1106,6 +1244,7 @@
             e.flash = 0.12;
             b.dead = true;
             burst(b.x, b.y, '#fff4d0', 4, 120);
+            sfx(e.type === 'boss' || e.type === 'turret' ? 'hitShell' : 'hitFlesh');
             if (e.hp <= 0) {
               e.dead = true;
               burst(e.x, e.y - e.h / 2, e.type === 'turret' ? '#ff9a6a' : e.type === 'boss' ? '#57d0c3' : '#b7e34a', e.type === 'boss' ? 40 : 18, e.type === 'boss' ? 320 : 220);
@@ -2125,13 +2264,13 @@
       ctx.fillText('深绿回声', W / 2, 250);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.3.2', W / 2, 292);
+      ctx.fillText('灰盒可玩原型 v0.4', W / 2, 292);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
-      ctx.fillText('第一关完整段落：跑图、检查点、整备、两阶段 Boss', W / 2, 348);
+      ctx.fillText('第一关完整段落：跑图、检查点、改件三选一、两阶段 Boss', W / 2, 348);
       ctx.fillStyle = '#cfd8ce';
       ctx.font = '14px "PingFang SC", sans-serif';
-      ctx.fillText('键盘：A/D 移动　Space 跳　Shift 翻滚　S 蹲/卧　J 射击　K 切枪', W / 2, 410);
+      ctx.fillText('键盘：A/D 移动　Space 跳　Shift 翻滚　S 蹲/卧　J 射击　K 切枪　M 静音', W / 2, 410);
       ctx.fillText('触屏：左摇杆移动，右下按钮操作；默认辅助锁定 + 手动射击', W / 2, 438);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
@@ -2233,6 +2372,7 @@
 
   canvas.addEventListener('pointerdown', e => {
     e.preventDefault();
+    resumeAudio();
     const p = toGame(e);
 
     if (startFromTitle()) return;
@@ -2309,7 +2449,9 @@
 
   window.addEventListener('keydown', e => {
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+    resumeAudio();
     if (startFromTitle()) return;
+    if (e.code === 'KeyM' && !e.repeat) { toggleMute(); return; }
     if (e.code === 'KeyR') { resetGame(); return; }
     if (state === 'reward') {
       if (e.code === 'Escape') { closeReward(); return; }
@@ -2389,6 +2531,7 @@
     update, updateBullets, updateBeams, updateHazards, updateAimTarget,
     tryJump, roll, cycleStance, applyStance, canFit, shoot, switchWeapon, cycleAimMode, hurtPlayer,
     openReward, closeReward, chooseReward, rerollReward, healPlayer, dealRewardCards, nearReward,
+    sfx, toggleMute, resumeAudio,
     drawWorld, drawHUD, drawOverlay,
     get state() { return state; },
     get player() { return player; },
@@ -2414,6 +2557,8 @@
     get firstRelic() { return FIRST_RELIC; },
     get toastText() { return toastText; },
     get camera() { return camera; },
+    get muted() { return muted; },
+    get sfxNames() { return Object.keys(SFX); },
   };
 
   // 初始化

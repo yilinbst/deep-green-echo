@@ -50,10 +50,14 @@ function makeCanvas() {
   return canvas;
 }
 
-function loadGame() {
+function loadGame(options = {}) {
   const canvas = makeCanvas();
   const sandbox = {
-    window: { matchMedia: () => ({ matches: false }), addEventListener() {} },
+    window: {
+      matchMedia: () => ({ matches: false }),
+      addEventListener() {},
+      AudioContext: options.AudioContext,
+    },
     document: { getElementById: () => canvas },
     performance: { now: () => 0 },
     requestAnimationFrame: () => 0,
