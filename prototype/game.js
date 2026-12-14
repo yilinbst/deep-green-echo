@@ -1,4 +1,5 @@
-/* 深绿回声 · 灰盒原型 v0.2
+/* 深绿回声 · 灰盒原型 v0.3
+ * v0.3：第一关完整段落，含双检查点、Boss 前整备与「回响救援机」两阶段战。
  * v0.2：默认辅助锁定 + 手动射击；V 切换 辅助 / 全自动 / 关闭。
  * 目标：只验证核心手感，不接正式美术。
  * 键盘：A/D 移动，Space 跳，Shift 翻滚，S 蹲/卧，J 射击，K 切枪，R 重开，P 暂停
@@ -60,13 +61,19 @@
   };
 
   // ---------- 状态 ----------
-  let state = 'title'; // title | play | dead | pause
+  let state = 'title'; // title | play | dead | pause | win
   let player;
   let enemies = [];
   let bullets = [];
   let particles = [];
   let pickups = [];
-  let checkpoint;
+  let checkpoints = [];
+  let bossArena = { active: false, cleared: false, cameraX: 2870, left: 3460, right: 4110 };
+  let boss = null;
+  let beams = [];
+  let winTimer = 0;
+  let deaths = 0;
+  let hintsShown = {};
   let camera = { x: 0 };
   let shake = 0;
   let deadTimer = 0;
@@ -110,8 +117,18 @@
     pickups = [
       { x: 1500, y: GROUND_Y, type: 'ammo', taken: false },
       { x: 2400, y: GROUND_Y, type: 'health', taken: false },
+      { x: 3320, y: GROUND_Y, type: 'cache', taken: false },
     ];
-    checkpoint = { x: 1650, active: false };
+    checkpoints = [
+      { x: 1650, active: false },
+      { x: 3350, active: false },
+    ];
+    bossArena = { active: false, cleared: false, cameraX: 2870, left: 3460, right: 4110 };
+    boss = null;
+    beams = [];
+    winTimer = 0;
+    deaths = 0;
+    hintsShown = {};
     camera.x = 0;
     shake = 0;
     deadTimer = 0;
@@ -131,9 +148,105 @@
       { type: 'spitter', x: 1375, y: 470, w: 64, h: 76, hp: 4, maxHp: 4, flash: 0, dead: false, cd: 1.2, tele: 0 },
       { type: 'walker', x: 1900, y: GROUND_Y, w: 70, h: 50, hp: 3, maxHp: 3, flash: 0, dead: false },
       { type: 'spitter', x: 2225, y: 480, w: 64, h: 76, hp: 4, maxHp: 4, flash: 0, dead: false, cd: 1.8, tele: 0 },
+      { type: 'walker', x: 2720, y: GROUND_Y, w: 70, h: 50, hp: 3, maxHp: 3, flash: 0, dead: false },
       { type: 'turret', x: 2900, y: GROUND_Y, w: 54, h: 64, hp: 5, maxHp: 5, flash: 0, dead: false, cd: 1.0, tele: 0 },
-      { type: 'walker', x: 3250, y: GROUND_Y, w: 70, h: 50, hp: 3, maxHp: 3, flash: 0, dead: false },
+      { type: 'walker', x: 3180, y: GROUND_Y, w: 70, h: 50, hp: 3, maxHp: 3, flash: 0, dead: false },
     ];
+  }
+
+  // ---------- 首关 Boss ----------
+  function spawnBoss() {
+    boss = {
+      type: 'boss', x: 3980, y: GROUND_Y, w: 170, h: 230,
+      hp: 50, maxHp: 50, flash: 0, dead: false,
+      phase: 1, action: 'idle', actionT: 1.4, patternIndex: 0, bob: 0,
+    };
+    enemies.push(boss);
+  }
+
+  function startBossAttack(e) {
+    const patterns = e.phase === 1
+      ? ['low', 'high', 'volley']
+      : ['low', 'high', 'volley', 'high', 'volley'];
+    e.attack = patterns[e.patternIndex % patterns.length];
+    e.patternIndex += 1;
+    e.action = 'tele';
+    e.actionT = e.phase === 2 ? 0.52 : 0.72;
+  }
+
+  function executeBossAttack(e) {
+    if (e.attack === 'low' || e.attack === 'high') {
+      const beamY = e.attack === 'low' ? 620 : 575;
+      beams.push({
+        x1: e.x - 620, x2: e.x + 40, y: beamY,
+        life: 0.45, max: 0.45, hit: false,
+        color: e.attack === 'low' ? '#ff7a5c' : '#ffb15c',
+      });
+      burst(e.x - 80, beamY, '#ff9a6a', 8, 140);
+      shake = Math.max(shake, 5);
+      return;
+    }
+
+    const count = e.phase === 2 ? 5 : 4;
+    const mid = (count - 1) / 2;
+    for (let i = 0; i < count; i += 1) {
+      const spread = (i - mid) * 55;
+      const vx = clamp((player.x - e.x) / 1.2, -260, 260) + spread;
+      bullets.push({
+        x: e.x, y: e.y - 130,
+        vx, vy: -420 - Math.abs(i - mid) * 18,
+        r: 10, life: 4, friendly: false, damage: 1, grav: 1000,
+        color: '#b7e34a', acid: true,
+      });
+    }
+    burst(e.x, e.y - 130, '#b7e34a', 10, 180);
+  }
+
+  function bossUpdate(e, dt) {
+    if (e.dead) return;
+    e.flash = Math.max(0, e.flash - dt);
+    e.bob += dt;
+
+    if (e.phase === 1 && e.hp <= e.maxHp * 0.5) {
+      e.phase = 2;
+      e.action = 'idle';
+      e.actionT = 0.7;
+      showToast('核心暴露 · 第二阶段');
+      burst(e.x, e.y - 130, '#57d0c3', 26, 280);
+      shake = Math.max(shake, 9);
+    }
+
+    if (overlapBox(ebox(e), pbox())) hurtPlayer(1);
+
+    if (e.action === 'tele' || e.action === 'recover') {
+      e.actionT -= dt;
+      if (e.actionT > 0) return;
+      if (e.action === 'tele') {
+        executeBossAttack(e);
+        e.action = 'recover';
+        e.actionT = e.phase === 2 ? 0.45 : 0.65;
+      } else {
+        e.action = 'idle';
+        e.actionT = e.phase === 2 ? 0.7 : 1.05;
+      }
+      return;
+    }
+
+    e.actionT -= dt;
+    if (e.actionT <= 0) startBossAttack(e);
+  }
+
+  function updateBeams(dt) {
+    for (const b of beams) {
+      b.life -= dt;
+      if (b.life <= 0 || b.hit) continue;
+      const rect = { x: b.x1, y: b.y - 9, w: b.x2 - b.x1, h: 18 };
+      if (overlapBox(pbox(), rect)) {
+        b.hit = true;
+        hurtPlayer(1);
+      }
+    }
+    beams = beams.filter(b => b.life > 0);
   }
 
   // ---------- 几何 ----------
@@ -332,6 +445,7 @@
   // ---------- 敌人 ----------
   function enemyUpdate(e, dt) {
     if (e.dead) return;
+    if (e.type === 'boss') { bossUpdate(e, dt); return; }
     e.flash = Math.max(0, e.flash - dt);
     const dx = player.x - e.x;
     const dist = Math.hypot(dx, player.y - e.y);
@@ -400,8 +514,19 @@
     }
   }
 
+  function anyCheckpoint() {
+    return checkpoints.some(c => c.active);
+  }
+
+  function lastCheckpoint() {
+    const active = checkpoints.filter(c => c.active);
+    return active.length ? active[active.length - 1] : null;
+  }
+
   function respawn() {
-    player.x = checkpoint.active ? checkpoint.x : 160;
+    const cp = lastCheckpoint();
+    deaths += 1;
+    player.x = cp ? cp.x : 160;
     player.y = GROUND_Y;
     player.vx = 0;
     player.vy = 0;
@@ -410,8 +535,9 @@
     player.rollTime = 0;
     applyStance('stand');
     bullets = bullets.filter(b => b.friendly);
+    beams = [];
     state = 'play';
-    showToast(checkpoint.active ? '从检查点重新连接' : '重新连接');
+    showToast(cp ? '从检查点重新连接' : '重新连接');
   }
 
   // ---------- 碰撞 ----------
@@ -454,6 +580,9 @@
     }
 
     p.x = clamp(p.x, 30, LEVEL_W - 30);
+    if (bossArena.active && !bossArena.cleared) {
+      p.x = clamp(p.x, bossArena.left, bossArena.right);
+    }
     if (p.y > H + 160) {
       hurtPlayer(5);
       p.y = GROUND_Y;
@@ -467,6 +596,7 @@
     toastT = Math.max(0, toastT - dt);
     shake = Math.max(0, shake - dt * 45);
 
+    if (state === 'win') return;
     if (state === 'dead') {
       deadTimer -= dt;
       if (deadTimer <= 0) respawn();
@@ -521,12 +651,30 @@
     for (const e of enemies) enemyUpdate(e, dt);
 
     // 检查点
-    if (!checkpoint.active && Math.abs(p.x - checkpoint.x) < 55 && Math.abs(p.y - GROUND_Y) < 120) {
-      checkpoint.active = true;
-      p.hp = p.maxHp;
-      ammo = Math.max(ammo, 8);
-      showToast('检查点已激活 · 生命与弹药补满');
-      burst(checkpoint.x, GROUND_Y - 70, '#e8843c', 18, 180);
+    for (const cp of checkpoints) {
+      if (!cp.active && Math.abs(p.x - cp.x) < 55 && Math.abs(p.y - GROUND_Y) < 120) {
+        cp.active = true;
+        p.hp = p.maxHp;
+        ammo = Math.max(ammo, 8);
+        showToast('检查点已激活 · 生命与弹药补满');
+        burst(cp.x, GROUND_Y - 70, '#e8843c', 18, 180);
+      }
+    }
+
+    updateHints();
+
+    // Boss 战场触发
+    if (!bossArena.active && p.x > 3440) {
+      bossArena.active = true;
+      bossArena.cleared = false;
+      spawnBoss();
+      shake = Math.max(shake, 11);
+      showToast('警告：大型感染信号');
+    }
+
+    if (winTimer > 0) {
+      winTimer -= dt;
+      if (winTimer <= 0) state = 'win';
     }
 
     // 拾取
@@ -536,15 +684,43 @@
         it.taken = true;
         if (it.type === 'ammo') { ammo = Math.min(16, ammo + 8); showToast('拾取：散射弹药 +8'); }
         if (it.type === 'health') { p.hp = p.maxHp; showToast('拾取：急救喷雾 · 生命补满'); }
-        burst(it.x, it.y - 30, it.type === 'ammo' ? '#ffe0a8' : '#7dffb0', 12, 160);
+        if (it.type === 'cache') {
+          p.hp = p.maxHp;
+          ammo = Math.min(16, ammo + 8);
+          showToast('整备箱：生命与弹药补满');
+        }
+        burst(it.x, it.y - 30, it.type === 'ammo' ? '#ffe0a8' : it.type === 'cache' ? '#e8843c' : '#7dffb0', 12, 160);
       }
     }
 
+    updateBeams(dt);
     updateBullets(dt);
     updateParticles(dt);
 
-    const tx = clamp(p.x - W * 0.42, 0, LEVEL_W - W);
-    camera.x = lerp(camera.x, tx, Math.min(1, dt * 6));
+    if (bossArena.active && !bossArena.cleared) {
+      camera.x = lerp(camera.x, bossArena.cameraX, Math.min(1, dt * 5));
+    } else {
+      const tx = clamp(p.x - W * 0.42, 0, LEVEL_W - W);
+      camera.x = lerp(camera.x, tx, Math.min(1, dt * 6));
+    }
+  }
+
+  function updateHints() {
+    const hints = [
+      { x: 60, key: 'move', text: 'A / D 移动，右下摇杆也可移动' },
+      { x: 300, key: 'jump', text: 'Space 跳跃；跳跃可以躲开低位横扫' },
+      { x: 560, key: 'roll', text: 'Shift 翻滚，中段短暂无敌' },
+      { x: 850, key: 'crouch', text: 'S 蹲下，低矮通道必须蹲着过' },
+      { x: 1180, key: 'fire', text: '按 J 开火；辅助锁定只锁前方' },
+      { x: 1600, key: 'checkpoint', text: '检查点会补满生命与特殊弹药' },
+      { x: 3280, key: 'boss', text: '前方有大型感染信号，先整备' },
+    ];
+    for (const h of hints) {
+      if (!hintsShown[h.key] && player.x > h.x) {
+        hintsShown[h.key] = true;
+        showToast(h.text);
+      }
+    }
   }
 
   function updateBullets(dt) {
@@ -573,14 +749,25 @@
         for (const e of enemies) {
           if (e.dead) continue;
           if (pointInRect(b.x, b.y, ebox(e))) {
-            e.hp -= b.damage;
+            let dmg = b.damage;
+            if (e.type === 'boss') {
+              const core = { x: e.x, y: e.y - 130 };
+              if (Math.hypot(b.x - core.x, b.y - core.y) < 34) dmg = 3;
+            }
+            e.hp -= dmg;
             e.flash = 0.12;
             b.dead = true;
             burst(b.x, b.y, '#fff4d0', 4, 120);
             if (e.hp <= 0) {
               e.dead = true;
-              burst(e.x, e.y - e.h / 2, e.type === 'turret' ? '#ff9a6a' : '#b7e34a', 18, 220);
-              shake = Math.max(shake, 5);
+              burst(e.x, e.y - e.h / 2, e.type === 'turret' ? '#ff9a6a' : e.type === 'boss' ? '#57d0c3' : '#b7e34a', e.type === 'boss' ? 40 : 18, e.type === 'boss' ? 320 : 220);
+              shake = Math.max(shake, e.type === 'boss' ? 13 : 5);
+              if (e.type === 'boss') {
+                bossArena.cleared = true;
+                beams = [];
+                winTimer = 1.8;
+                showToast('回响救援机已沉默');
+              }
             }
             break;
           }
@@ -730,42 +917,68 @@
     }
 
     // 检查点
-    const cp = checkpoint;
-    ctx.strokeStyle = cp.active ? '#e8843c' : '#5c6b61';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(cp.x, GROUND_Y);
-    ctx.lineTo(cp.x, GROUND_Y - 96);
-    ctx.stroke();
-    ctx.fillStyle = cp.active ? '#e8843c' : '#4a5a50';
-    ctx.beginPath();
-    ctx.moveTo(cp.x, GROUND_Y - 96);
-    ctx.lineTo(cp.x + 44, GROUND_Y - 82);
-    ctx.lineTo(cp.x, GROUND_Y - 66);
-    ctx.closePath();
-    ctx.fill();
-    if (cp.active) {
-      const glow = ctx.createRadialGradient(cp.x, GROUND_Y - 50, 4, cp.x, GROUND_Y - 50, 90);
-      glow.addColorStop(0, 'rgba(232,132,60,.25)');
-      glow.addColorStop(1, 'rgba(232,132,60,0)');
-      ctx.fillStyle = glow;
-      ctx.fillRect(cp.x - 90, GROUND_Y - 140, 180, 180);
+    for (const cp of checkpoints) {
+      ctx.strokeStyle = cp.active ? '#e8843c' : '#5c6b61';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(cp.x, GROUND_Y);
+      ctx.lineTo(cp.x, GROUND_Y - 96);
+      ctx.stroke();
+      ctx.fillStyle = cp.active ? '#e8843c' : '#4a5a50';
+      ctx.beginPath();
+      ctx.moveTo(cp.x, GROUND_Y - 96);
+      ctx.lineTo(cp.x + 44, GROUND_Y - 82);
+      ctx.lineTo(cp.x, GROUND_Y - 66);
+      ctx.closePath();
+      ctx.fill();
+      if (cp.active) {
+        const glow = ctx.createRadialGradient(cp.x, GROUND_Y - 50, 4, cp.x, GROUND_Y - 50, 90);
+        glow.addColorStop(0, 'rgba(232,132,60,.25)');
+        glow.addColorStop(1, 'rgba(232,132,60,0)');
+        ctx.fillStyle = glow;
+        ctx.fillRect(cp.x - 90, GROUND_Y - 140, 180, 180);
+      }
+    }
+
+    // Boss 战场封锁
+    if (bossArena.active && !bossArena.cleared) {
+      ctx.fillStyle = 'rgba(232,132,60,.10)';
+      ctx.fillRect(3418, 400, 12, 250);
+      ctx.strokeStyle = 'rgba(232,132,60,.7)';
+      ctx.lineWidth = 2;
+      for (let y = 410; y < 650; y += 22) {
+        ctx.beginPath();
+        ctx.moveTo(3418, y);
+        ctx.lineTo(3430, y + 12);
+        ctx.stroke();
+      }
+    }
+
+    // Boss 横扫光束
+    for (const bm of beams) {
+      const a = Math.max(0, bm.life / bm.max);
+      ctx.globalAlpha = 0.35 + a * 0.65;
+      ctx.fillStyle = bm.color;
+      ctx.fillRect(bm.x1, bm.y - 6, bm.x2 - bm.x1, 12);
+      ctx.globalAlpha = 1;
     }
 
     // 拾取物
     for (const it of pickups) {
       if (it.taken) continue;
       const bob = Math.sin(elapsed * 3 + it.x) * 4;
-      ctx.fillStyle = it.type === 'ammo' ? '#3a3a2c' : '#2c3a31';
+      const isAmmo = it.type === 'ammo';
+      const isCache = it.type === 'cache';
+      ctx.fillStyle = isCache ? '#3a2c22' : isAmmo ? '#3a3a2c' : '#2c3a31';
       rr(it.x - 18, it.y - 34 + bob, 36, 28, 5);
       ctx.fill();
-      ctx.strokeStyle = it.type === 'ammo' ? '#ffe0a8' : '#7dffb0';
+      ctx.strokeStyle = isCache ? '#e8843c' : isAmmo ? '#ffe0a8' : '#7dffb0';
       ctx.lineWidth = 2;
       ctx.stroke();
-      ctx.fillStyle = it.type === 'ammo' ? '#ffe0a8' : '#7dffb0';
+      ctx.fillStyle = isCache ? '#ffbd86' : isAmmo ? '#ffe0a8' : '#7dffb0';
       ctx.font = '700 14px "PingFang SC", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(it.type === 'ammo' ? '弹' : '+', it.x, it.y - 14 + bob);
+      ctx.fillText(isCache ? '补' : isAmmo ? '弹' : '+', it.x, it.y - 14 + bob);
     }
 
     for (const e of enemies) if (!e.dead) drawEnemy(e);
@@ -878,12 +1091,100 @@
       }
     }
 
+    if (e.type === 'boss') {
+      const phase2 = e.phase === 2;
+      const bodyFlash = e.flash > 0 ? '#fff6dc' : '#8b958a';
+
+      // 底座与机械臂
+      ctx.fillStyle = '#4a554d';
+      rr(-74, -46, 148, 46, 8);
+      ctx.fill();
+      ctx.fillStyle = '#6b756a';
+      rr(-108, -190, 28, 122, 10);
+      ctx.fill();
+      rr(80, -190, 28, 122, 10);
+      ctx.fill();
+
+      // 机身
+      ctx.fillStyle = bodyFlash;
+      rr(-80, -215, 160, 176, 18);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(30,40,34,.55)';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      // 装甲接缝
+      ctx.strokeStyle = 'rgba(40,50,43,.5)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-58, -190); ctx.lineTo(-58, -60);
+      ctx.moveTo(58, -190); ctx.lineTo(58, -60);
+      ctx.stroke();
+
+      // 头部与探照灯
+      ctx.fillStyle = '#5b655b';
+      rr(-38, -248, 76, 46, 8);
+      ctx.fill();
+      ctx.fillStyle = '#ff7a5c';
+      ctx.beginPath();
+      ctx.ellipse(0, -226, 18, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 感染核心
+      const pulse = 1 + Math.sin(elapsed * 4) * 0.08;
+      const coreGlow = ctx.createRadialGradient(0, -130, 4, 0, -130, 54);
+      coreGlow.addColorStop(0, phase2 ? 'rgba(87,208,195,.45)' : 'rgba(232,132,60,.35)');
+      coreGlow.addColorStop(1, 'rgba(87,208,195,0)');
+      ctx.fillStyle = coreGlow;
+      ctx.fillRect(-60, -190, 120, 120);
+      ctx.fillStyle = phase2 ? '#57d0c3' : '#d9b25a';
+      ctx.beginPath();
+      ctx.arc(0, -130, (phase2 ? 27 : 22) * pulse, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = phase2 ? '#d8fff7' : '#ffe0a8';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // 菌丝
+      ctx.strokeStyle = phase2 ? 'rgba(87,208,195,.7)' : 'rgba(183,227,74,.45)';
+      ctx.lineWidth = 3;
+      for (let i = 0; i < 4; i += 1) {
+        const sx = -50 + i * 34;
+        ctx.beginPath();
+        ctx.moveTo(sx, -70);
+        ctx.quadraticCurveTo(sx + 14, -100, sx + 8, -128);
+        ctx.stroke();
+      }
+
+      // 横扫预警
+      if (e.action === 'tele' && (e.attack === 'low' || e.attack === 'high')) {
+        const beamY = e.attack === 'low' ? 620 : 575;
+        const warnColor = e.attack === 'low' ? '#ff7a5c' : '#ffb15c';
+        ctx.globalAlpha = 0.45 + Math.sin(elapsed * 18) * 0.25;
+        ctx.strokeStyle = warnColor;
+        ctx.lineWidth = 3;
+        ctx.setLineDash([14, 9]);
+        ctx.beginPath();
+        ctx.moveTo(x - 620, beamY);
+        ctx.lineTo(x + 40, beamY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#ffd9c0';
+        ctx.font = '600 14px "PingFang SC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(e.attack === 'low' ? '跳跃' : '卧倒', x - 290, beamY - 14);
+      }
+    }
+
     // 血条
-    const hpw = 46;
-    ctx.fillStyle = 'rgba(0,0,0,.45)';
-    ctx.fillRect(x - hpw / 2, y - e.h - 16, hpw, 5);
-    ctx.fillStyle = '#d96a5f';
-    ctx.fillRect(x - hpw / 2, y - e.h - 16, hpw * Math.max(0, e.hp / e.maxHp), 5);
+    if (e.type !== 'boss') {
+      const hpw = 46;
+      ctx.fillStyle = 'rgba(0,0,0,.45)';
+      ctx.fillRect(x - hpw / 2, y - e.h - 16, hpw, 5);
+      ctx.fillStyle = '#d96a5f';
+      ctx.fillRect(x - hpw / 2, y - e.h - 16, hpw * Math.max(0, e.hp / e.maxHp), 5);
+    }
     ctx.restore();
   }
 
@@ -1009,7 +1310,26 @@
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(233,229,217,.55)';
     ctx.font = '600 15px "PingFang SC", sans-serif';
-    ctx.fillText('向右推进 · 找到救援站', W / 2, 34);
+    ctx.fillText(bossArena.active && !bossArena.cleared ? '击败回响救援机' : '向右推进 · 找到救援站', W / 2, 34);
+
+    // Boss 血条
+    if (bossArena.active && !bossArena.cleared && boss && !boss.dead) {
+      const bw = 520;
+      const bx = W / 2 - bw / 2;
+      const by = 64;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = boss.phase === 2 ? '#a9eee3' : '#ffc8b8';
+      ctx.font = '600 13px "PingFang SC", sans-serif';
+      ctx.fillText('回响救援机 · 阶段 ' + boss.phase, W / 2, by - 5);
+      ctx.fillStyle = 'rgba(0,0,0,.55)';
+      rr(bx, by, bw, 12, 6);
+      ctx.fill();
+      ctx.fillStyle = boss.phase === 2 ? '#57d0c3' : '#d96a5f';
+      rr(bx + 2, by + 2, (bw - 4) * clamp(boss.hp / boss.maxHp, 0, 1), 8, 4);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,.55)';
+      ctx.fillRect(bx + bw / 2 - 1, by - 2, 2, 16);
+    }
 
     // 自动索敌模式开关
     ctx.textAlign = 'right';
@@ -1108,10 +1428,10 @@
       ctx.fillText('深绿回声', W / 2, 250);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.2', W / 2, 292);
+      ctx.fillText('灰盒可玩原型 v0.3', W / 2, 292);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
-      ctx.fillText('验证移动、跳跃、翻滚、蹲卧、自动索敌、双枪切换', W / 2, 348);
+      ctx.fillText('第一关完整段落：跑图、检查点、整备、两阶段 Boss', W / 2, 348);
       ctx.fillStyle = '#cfd8ce';
       ctx.font = '14px "PingFang SC", sans-serif';
       ctx.fillText('键盘：A/D 移动　Space 跳　Shift 翻滚　S 蹲/卧　J 射击　K 切枪', W / 2, 410);
@@ -1134,7 +1454,26 @@
       ctx.fillText('信号中断', W / 2, H / 2 - 10);
       ctx.fillStyle = '#e9e5d9';
       ctx.font = '15px "PingFang SC", sans-serif';
-      ctx.fillText(checkpoint.active ? '正在从检查点重新连接…' : '正在重新连接…', W / 2, H / 2 + 34);
+      ctx.fillText(anyCheckpoint() ? '正在从检查点重新连接…' : '正在重新连接…', W / 2, H / 2 + 34);
+      return;
+    }
+
+    if (state === 'win') {
+      ctx.fillStyle = 'rgba(8,16,13,.82)';
+      ctx.fillRect(0, 0, W, H);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#a9eee3';
+      ctx.font = '700 46px "PingFang SC", sans-serif';
+      ctx.fillText('关卡完成', W / 2, 260);
+      ctx.fillStyle = '#e9e5d9';
+      ctx.font = '18px "PingFang SC", sans-serif';
+      ctx.fillText('回响救援机已沉默，信号中断解除', W / 2, 306);
+      ctx.fillStyle = '#9faa9f';
+      ctx.font = '15px "PingFang SC", sans-serif';
+      ctx.fillText('用时 ' + Math.floor(elapsed / 60) + ' 分 ' + Math.floor(elapsed % 60) + ' 秒　倒地 ' + deaths + ' 次', W / 2, 352);
+      ctx.fillStyle = '#e8843c';
+      ctx.font = '600 17px "PingFang SC", sans-serif';
+      ctx.fillText('点击屏幕 / 按 R 重新开始', W / 2, 440);
       return;
     }
 
@@ -1200,6 +1539,7 @@
     const p = toGame(e);
 
     if (startFromTitle()) return;
+    if (state === 'win') { resetGame(); return; }
     if (state === 'dead') { respawn(); return; }
     if (state === 'pause') { state = 'play'; return; }
     if (state !== 'play') return;
@@ -1262,6 +1602,7 @@
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
     if (startFromTitle()) return;
     if (e.code === 'KeyR') { resetGame(); return; }
+    if (state === 'win') return;
     if (e.code === 'KeyP') {
       if (state === 'play') state = 'pause';
       else if (state === 'pause') state = 'play';
@@ -1274,6 +1615,14 @@
     if (e.code === 'KeyJ') keys.fire = true;
     if (e.code === 'KeyK' && !e.repeat) switchWeapon();
     if (e.code === 'KeyV' && !e.repeat) cycleAimMode();
+    if (e.code === 'KeyB' && !e.repeat && state === 'play') {
+      player.x = 3450;
+      player.y = GROUND_Y;
+      player.vx = 0;
+      player.vy = 0;
+      checkpoints[1].active = true;
+      showToast('调试：跳到 Boss 前');
+    }
     if ((e.code === 'KeyS' || e.code === 'ArrowDown') && !e.repeat) cycleStance();
     if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && !e.repeat) roll();
     if ((e.code === 'Space' || e.code === 'KeyW' || e.code === 'ArrowUp') && !e.repeat) jumpBuffer = 0.12;
