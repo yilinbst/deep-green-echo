@@ -323,6 +323,73 @@
     joy.baseX = mirror ? W - 150 : 150;
   }
 
+  // ---------- 手柄（Gamepad API 轮询） ----------
+  const PAD_DEADZONE = 0.28;
+  const PAD_BUTTON_MAP = { jump: 0, roll: 1, fire: 2, switch: 3, stance: 4, aim: 5 };
+  let padMoveX = 0;
+  let padFireHeld = false;
+  let padPrev = { jump: false, roll: false, switch: false, stance: false, aim: false };
+
+  // 纯函数：把 Gamepad 快照翻译成游戏动作，脱离浏览器也能断言映射与死区。
+  function padSnapshot(pad) {
+    if (!pad) return null;
+    const axes = pad.axes || [];
+    let x = typeof axes[0] === 'number' ? axes[0] : 0;
+    if (!isFinite(x) || Math.abs(x) < PAD_DEADZONE) x = 0;
+    const buttons = pad.buttons || [];
+    const pressed = i => {
+      const b = buttons[i];
+      if (!b) return false;
+      return b.pressed === true || (typeof b.value === 'number' && b.value > 0.5);
+    };
+    return {
+      x: clamp(x, -1, 1),
+      jump: pressed(PAD_BUTTON_MAP.jump),
+      roll: pressed(PAD_BUTTON_MAP.roll),
+      fire: pressed(PAD_BUTTON_MAP.fire),
+      switch: pressed(PAD_BUTTON_MAP.switch),
+      stance: pressed(PAD_BUTTON_MAP.stance),
+      aim: pressed(PAD_BUTTON_MAP.aim),
+    };
+  }
+
+  function firstConnectedPad() {
+    const nav = typeof navigator !== 'undefined' ? navigator : null;
+    if (!nav || typeof nav.getGamepads !== 'function') return null;
+    let list = null;
+    try {
+      list = nav.getGamepads() || [];
+    } catch (err) {
+      return null;
+    }
+    for (let i = 0; i < list.length; i += 1) {
+      if (list[i] && list[i].connected !== false) return list[i];
+    }
+    return null;
+  }
+
+  // 按钮走边沿触发（按住不会连发），摇杆与射击是持续输入。
+  function pollGamepad() {
+    const snap = padSnapshot(firstConnectedPad());
+    if (!snap) {
+      padMoveX = 0;
+      padFireHeld = false;
+      padPrev = { jump: false, roll: false, switch: false, stance: false, aim: false };
+      return false;
+    }
+    padMoveX = snap.x;
+    if (state === 'play') {
+      if (snap.jump && !padPrev.jump) jumpBuffer = 0.12;
+      if (snap.roll && !padPrev.roll) roll();
+      if (snap.switch && !padPrev.switch) switchWeapon();
+      if (snap.stance && !padPrev.stance) cycleStance();
+      if (snap.aim && !padPrev.aim) cycleAimMode();
+    }
+    padFireHeld = snap.fire;
+    padPrev = { jump: snap.jump, roll: snap.roll, switch: snap.switch, stance: snap.stance, aim: snap.aim };
+    return true;
+  }
+
   function settingsValue(id) {
     if (id === 'volume') return settings.volume + ' / ' + VOLUME_STEPS;
     if (id === 'mute') return muted ? '静音' : '开启';
@@ -1350,6 +1417,7 @@
 
   // ---------- 更新 ----------
   function update(dt) {
+    pollGamepad();
     elapsed += dt;
     toastT = Math.max(0, toastT - dt);
     shake = Math.max(0, shake - dt * 45);
@@ -1399,6 +1467,7 @@
       let ax = 0;
       if (keys.left) ax -= 1;
       if (keys.right) ax += 1;
+      if (padMoveX) ax += padMoveX;
       if (joy.active) ax += joy.dx;
       ax = clamp(ax, -1, 1);
       if (Math.abs(ax) > 0.12) p.facing = sign(ax);
@@ -1411,7 +1480,7 @@
 
     // 默认辅助模式不开火；只有旧版全自动模式允许步枪自动射击。
     const autoShoot = aimMode === 'full' && weapon === 'rifle';
-    if ((autoShoot || keys.fire || manualFire > 0 || touchFireHeld) && p.fireCd <= 0 && p.rollTime <= 0) shoot();
+    if ((autoShoot || keys.fire || manualFire > 0 || touchFireHeld || padFireHeld) && p.fireCd <= 0 && p.rollTime <= 0) shoot();
 
     for (const e of enemies) enemyUpdate(e, dt);
 
@@ -2975,6 +3044,9 @@
     firePointerId = null;
     joy.active = false;
     joy.dx = 0;
+    padFireHeld = false;
+    padMoveX = 0;
+    padPrev = { jump: false, roll: false, switch: false, stance: false, aim: false };
     if (state === 'play') openPause();
   });
 
@@ -2988,6 +3060,7 @@
     openPause, movePause, activatePause, openSettings, moveSettings, adjustSetting, activateSettings,
     settingsValue, volumeGain, shakeOffset, layoutTouch,
     saveGame, loadSave, saveSummary, hasSaveRecord, cycleDifficulty, isHardcore,
+    padSnapshot, pollGamepad,
     drawWorld, drawHUD, drawOverlay,
     get state() { return state; },
     get player() { return player; },
@@ -3027,6 +3100,9 @@
     get storageKey() { return SAVE_KEY; },
     get lives() { return lives; },
     get hardcoreLives() { return HARDCORE_LIVES; },
+    get padMoveX() { return padMoveX; },
+    get padFireHeld() { return padFireHeld; },
+    get padDeadzone() { return PAD_DEADZONE; },
   };
 
   // 初始化
