@@ -1,4 +1,6 @@
-/* 深绿回声 · 灰盒原型 v0.18
+/* 深绿回声 · 灰盒原型 v0.19
+ * v0.19：音频升级——总线加压缩器 + 程序化混响 + 短延迟回声，音乐改成四层（平静 / 推进 / Boss 一阶段 /
+ *        Boss 二三阶段）并按关卡换起拍音级，补上登场咆哮、胜利、失败、低血心跳、冲刺、增援与成就音效。
  * v0.18：数值平衡——用测试 harness 量化六个 Boss 的击杀耗时与受击频率，多臂实验体拆掉一条手臂后
  *        本体减伤从 25% 放宽到 50%，环形孵化心扩大核心判定、削弱外壳减免、放慢脉冲弹并拉长出招间隔。
  * v0.17：程序化美术升级——玩家 / 敌人 / 六个 Boss 全部改成多层剪影 + 竖直渐变 + 描边 + 边缘光，
@@ -1008,24 +1010,52 @@
   }
 
   // ---------- 程序化背景音乐 ----------
-  // 一个很轻的低音循环：不引入音频素材，按是否 Boss 战切换音阶与速度。
+  // 分四层：平静 / 战斗 / Boss 一阶段 / Boss 二三阶段，只靠叠加与提速改变紧张度。
   const MUSIC_SCALE = [98, 110, 130.81, 146.83, 164.81, 196];
   const MUSIC_BOSS = [110, 130.81, 155.56, 174.61, 207.65];
   let musicT = 0;
   let musicStep = 0;
+  let musicLayer = 0;
+
+  // 0 平静 / 1 推进 / 2 Boss 一阶段 / 3 Boss 二阶段之后
+  function musicMood() {
+    if (state !== 'play') return 0;
+    if (bossArena.active && !bossArena.cleared) {
+      return boss && boss.phase >= 2 ? 3 : 2;
+    }
+    return 1;
+  }
 
   function musicUpdate(dt) {
     if (!settings.music || muted || !audioCtx) return false;
     if (state === 'pause' || state === 'settings') return false;
-    const bossMood = state === 'play' && bossArena.active && !bossArena.cleared;
+    const mood = musicMood();
+    // 换层时立刻重排下一拍，鼓点不会拖在半空
+    if (mood !== musicLayer) {
+      musicLayer = mood;
+      musicT = 0;
+    }
     musicT -= dt;
     if (musicT > 0) return false;
-    musicT = bossMood ? 0.4 : 0.62;
+    musicT = [0.7, 0.62, 0.4, 0.31][musicLayer];
+    const bossMood = musicLayer >= 2;
     const scale = bossMood ? MUSIC_BOSS : MUSIC_SCALE;
-    const root = scale[musicStep % scale.length];
-    tone(root, 0.6, { type: 'sine', gain: 0.05 });
-    tone(root * 2, 0.26, { type: 'triangle', gain: 0.022 });
-    if (musicStep % 4 === 3) tone(root * 1.5, 0.7, { type: 'sine', gain: 0.02 });
+    // 每关有自己的起始音级：六关共用一套素材，但听起来是不同段落
+    const offset = (levelIndex * 2) % scale.length;
+    const root = scale[(musicStep + offset) % scale.length];
+    // 底层：低音持续
+    tone(root, 0.62, { type: 'sine', gain: 0.05, wet: 0.35 });
+    // 中层：八度跳进，进了战斗才出现
+    if (musicLayer >= 1) tone(root * 2, 0.26, { type: 'triangle', gain: 0.022, wet: 0.45 });
+    // 和声：每四拍换一次五度；Boss 战再叠一层高八度五度
+    if (musicStep % 4 === 3) {
+      tone(root * 1.5, 0.7, { type: 'sine', gain: 0.02, wet: 0.5 });
+      if (bossMood) tone(root * 2.5, 0.5, { type: 'triangle', gain: 0.016, wet: 0.55 });
+    }
+    // 二阶段之后补一层高频脉冲，把紧张度再抬一档
+    if (musicLayer >= 3 && musicStep % 2 === 0) {
+      tone(root * 4, 0.12, { type: 'square', gain: 0.012, wet: 0.3 });
+    }
     musicStep += 1;
     return true;
   }
@@ -1891,6 +1921,7 @@
     };
     pushOutOfBlocks(minion);
     enemies.push(minion);
+    sfx('summon');
     burst(minion.x, minion.y - minion.h / 2, '#b7e34a', 12, 150);
   }
 
@@ -2166,7 +2197,8 @@
     // 俯视关按当前移动方向冲刺，横版关沿朝向前滚。
     player.rollAngle = isTopdown() ? (player.moveAngle || 0) : (player.facing > 0 ? 0 : Math.PI);
     if (!isTopdown()) player.h = PLAYER.rollH;
-    sfx('roll');
+    // 俯视关是冲刺而不是翻滚，用另一套更“擦地”的音色
+    sfx(isTopdown() ? 'dash' : 'roll');
   }
 
   function tryJump() {
@@ -2377,11 +2409,92 @@
   }
 
   // ---------- 音效（全部程序化合成，不引入素材） ----------
+  // 信号链：单次音效 -> 干声（master） / 混响发送 / 延迟发送 -> 总线压缩 -> 扬声器。
   let audioCtx = null;
   let audioMaster = null;
+  let audioComp = null;
+  let audioVerb = null;
+  let audioWet = null;
+  let audioDelay = null;
+  let audioEchoSend = null;
   let muted = false;
   let noiseBuf = null;
   const lastSfxAt = {};
+
+  // 程序化脉冲响应：指数衰减的噪声尾巴，够做一个地下空间的短混响。
+  function makeImpulse(c, seconds, decay) {
+    const len = Math.max(1, Math.floor(c.sampleRate * seconds));
+    const buf = c.createBuffer(2, len, c.sampleRate);
+    for (let ch = 0; ch < 2; ch += 1) {
+      const data = buf.getChannelData(ch);
+      for (let i = 0; i < len; i += 1) {
+        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, decay);
+      }
+    }
+    return buf;
+  }
+
+  function buildAudioBus(c) {
+    audioMaster = c.createGain();
+    audioMaster.gain.value = volumeGain();
+    // 压缩器把爆炸与连射压在一起，避免叠加削顶；不支持时直接接扬声器。
+    if (typeof c.createDynamicsCompressor === 'function') {
+      audioComp = c.createDynamicsCompressor();
+      try {
+        audioComp.threshold.value = -20;
+        audioComp.knee.value = 14;
+        audioComp.ratio.value = 3.5;
+        audioComp.attack.value = 0.004;
+        audioComp.release.value = 0.2;
+      } catch (err) { /* 某些实现只读，忽略 */ }
+      audioMaster.connect(audioComp);
+      audioComp.connect(c.destination);
+    } else {
+      audioMaster.connect(c.destination);
+    }
+    const tail = audioComp || audioMaster;
+
+    // 混响：只挂一个发送总线，各音效按 wet 量送进去。
+    if (typeof c.createConvolver === 'function' && typeof c.createBuffer === 'function') {
+      audioVerb = c.createConvolver();
+      audioVerb.buffer = makeImpulse(c, 1.3, 2.6);
+      audioWet = c.createGain();
+      audioWet.gain.value = 0.9;
+      audioVerb.connect(audioWet);
+      audioWet.connect(tail);
+    }
+
+    // 延迟：短回声给磁轨枪和狙击这类“远处”的声音一点空间。
+    if (typeof c.createDelay === 'function') {
+      audioDelay = c.createDelay(0.5);
+      audioDelay.delayTime.value = 0.13;
+      const fb = c.createGain();
+      fb.gain.value = 0.24;
+      audioEchoSend = c.createGain();
+      audioEchoSend.gain.value = 0.9;
+      audioEchoSend.connect(audioDelay);
+      audioDelay.connect(fb);
+      fb.connect(audioDelay);
+      audioDelay.connect(tail);
+    }
+  }
+
+  // wet：送混响的比例；echo：送延迟的比例。0 表示纯干声。
+  function route(node, wet, echo) {
+    node.connect(audioMaster);
+    if (audioVerb && audioWet && wet > 0) {
+      const send = audioCtx.createGain();
+      send.gain.value = wet;
+      node.connect(send);
+      send.connect(audioVerb);
+    }
+    if (audioDelay && audioEchoSend && echo > 0) {
+      const send = audioCtx.createGain();
+      send.gain.value = echo;
+      node.connect(send);
+      send.connect(audioEchoSend);
+    }
+  }
 
   function ensureAudio() {
     if (audioCtx) return audioCtx;
@@ -2389,9 +2502,7 @@
     if (!AC) return null;
     try {
       audioCtx = new AC();
-      audioMaster = audioCtx.createGain();
-      audioMaster.gain.value = volumeGain();
-      audioMaster.connect(audioCtx.destination);
+      buildAudioBus(audioCtx);
     } catch (err) {
       audioCtx = null;
     }
@@ -2427,7 +2538,7 @@
     g.gain.linearRampToValueAtTime(peak, t0 + 0.01);
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     osc.connect(g);
-    g.connect(audioMaster);
+    route(g, o.wet === undefined ? 0.12 : o.wet, o.echo || 0);
     osc.start(t0);
     osc.stop(t0 + dur + 0.02);
   }
@@ -2455,7 +2566,7 @@
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     src.connect(bp);
     bp.connect(g);
-    g.connect(audioMaster);
+    route(g, o.wet === undefined ? 0.18 : o.wet, o.echo || 0);
     src.start(t0);
     src.stop(t0 + dur + 0.02);
   }
@@ -2498,10 +2609,28 @@
     explode() { noise(0.42, { gain: 0.3, filter: 260, q: 0.6 }); tone(46, 0.4, { type: 'sine', gain: 0.26, to: 28 }); },
     snipe() { tone(1500, 0.16, { type: 'sawtooth', gain: 0.14, to: 240 }); noise(0.1, { gain: 0.1, filter: 4200, q: 2.6 }); },
     weaponGet() { [523, 784, 1046].forEach((f, i) => tone(f, 0.16, { type: 'triangle', gain: 0.1, delay: i * 0.07 })); },
+    // v0.19 新增：Boss 登场、胜利 / 失败、低血量心跳、俯视冲刺、增援与成就
+    bossRoar() {
+      noise(0.5, { gain: 0.26, filter: 180, q: 0.6, wet: 0.4 });
+      tone(48, 0.55, { type: 'sawtooth', gain: 0.22, to: 30, wet: 0.35 });
+      tone(120, 0.4, { type: 'square', gain: 0.08, to: 60, delay: 0.12, wet: 0.3 });
+    },
+    victory() { [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.42, { type: 'triangle', gain: 0.11, delay: i * 0.12, wet: 0.3 })); },
+    gameover() { [392, 330, 262].forEach((f, i) => tone(f, 0.5, { type: 'sine', gain: 0.14, delay: i * 0.18, wet: 0.3 })); },
+    lowHealth() {
+      tone(64, 0.16, { type: 'sine', gain: 0.16, to: 52, wet: 0.05 });
+      tone(64, 0.16, { type: 'sine', gain: 0.12, to: 52, delay: 0.22, wet: 0.05 });
+    },
+    dash() { noise(0.16, { gain: 0.12, filter: 1400, q: 1.1 }); tone(320, 0.14, { type: 'triangle', gain: 0.06, to: 620 }); },
+    summon() { tone(140, 0.3, { type: 'sawtooth', gain: 0.12, to: 260, wet: 0.3 }); noise(0.24, { gain: 0.12, filter: 520, q: 1 }); },
+    achievement() { [659, 880, 1318].forEach((f, i) => tone(f, 0.2, { type: 'triangle', gain: 0.1, delay: i * 0.08, wet: 0.25 })); },
   };
 
   // 连续命中同一个目标时做 30 ms 节流，避免叠成噪音。
-  const SFX_THROTTLE = { rifle: 0.03, shotgun: 0.05, hitFlesh: 0.03, hitShell: 0.03, hurt: 0.08, explode: 0.08 };
+  const SFX_THROTTLE = {
+    rifle: 0.03, shotgun: 0.05, hitFlesh: 0.03, hitShell: 0.03, hurt: 0.08, explode: 0.08,
+    summon: 0.4, lowHealth: 0.5, bossRoar: 1, victory: 1, gameover: 1, achievement: 1,
+  };
 
   function sfx(name) {
     if (muted) return false;
@@ -2952,6 +3081,8 @@
     shake = Math.max(shake, 13);
     if (settings.flash) screenFlash = 0.2;
     sfx('hurt');
+    // 只剩一格血时补一声心跳，提醒玩家进入危险区间
+    if (!isHardcore() && player.hp === 1) sfx('lowHealth');
     burst(player.x, player.y - player.h * 0.6, '#ff8a6a', 10, 210);
 
     const guardCd = modStat('dangerInstinct', 'cd', 0);
@@ -2985,6 +3116,7 @@
     // 硬核：命数耗尽就停在结算页，不再回场。
     if (isHardcore() && lives <= 0) {
       state = 'gameover';
+      sfx('gameover');
       return;
     }
     player.x = cp ? cp.x : LEVEL_1.spawn.x;
@@ -3182,6 +3314,7 @@
       winTimer -= dt;
       if (winTimer <= 0) {
         state = levelIndex >= LEVELS.length - 1 ? 'ending' : 'win';
+        sfx('victory');
         recordWin();
       }
     }
@@ -3385,6 +3518,7 @@
       winTimer -= dt;
       if (winTimer <= 0) {
         state = levelIndex >= LEVELS.length - 1 ? 'ending' : 'win';
+        sfx('victory');
         recordWin();
       }
     }
@@ -6474,7 +6608,7 @@
       ctx.fillRect(W / 2 - lineW / 2, 208, lineW, 2);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.18', W / 2, 238);
+      ctx.fillText('灰盒可玩原型 v0.19', W / 2, 238);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('三年前，一支救援队在禁区失联；白塔封锁了整片区域。', W / 2, 288);

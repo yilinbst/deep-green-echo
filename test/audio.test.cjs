@@ -191,3 +191,61 @@ test('Boss 每种招式起手都会给预警音', () => {
     assert.ok(nodes.osc.length > 0, attack + ' 缺少预警音');
   }
 });
+
+test('音频总线：支持时挂上压缩器、混响与延迟', () => {
+  const created = { comp: 0, verb: 0, delay: 0 };
+  const fake = makeFakeAudio();
+  fake.ctx.createDynamicsCompressor = () => {
+    created.comp += 1;
+    return {
+      threshold: { value: 0 }, knee: { value: 0 }, ratio: { value: 0 },
+      attack: { value: 0 }, release: { value: 0 }, connect() {},
+    };
+  };
+  fake.ctx.createConvolver = () => {
+    created.verb += 1;
+    return { buffer: null, connect() {} };
+  };
+  fake.ctx.createDelay = () => {
+    created.delay += 1;
+    return { delayTime: { value: 0 }, connect() {} };
+  };
+
+  const api = loadGame({ AudioContext: function FakeAudioContext() { return fake.ctx; } });
+  assert.equal(api.sfx('rifle'), true);
+  assert.equal(created.comp, 1, '总线应建一个压缩器');
+  assert.equal(created.verb, 1, '总线应建一个混响');
+  assert.equal(created.delay, 1, '总线应建一个延迟');
+});
+
+test('音乐分层：Boss 二阶段比探索段更密', () => {
+  const { api, nodes } = loadWithAudio();
+  api.resetGame();
+  api.bossArena.active = false;
+  api.sfx('weaponGet'); // 先解锁音频上下文，音乐只在上下文就绪后产生
+
+  nodes.osc.length = 0;
+  for (let i = 0; i < 8; i += 1) api.musicUpdate(1);
+  const explore = nodes.osc.length;
+  assert.ok(explore > 0, '探索段应有音乐');
+
+  api.bossArena.active = true;
+  api.bossArena.cleared = false;
+  api.spawnBoss();
+  api.boss.phase = 2;
+
+  nodes.osc.length = 0;
+  for (let i = 0; i < 8; i += 1) api.musicUpdate(1);
+  const boss = nodes.osc.length;
+  assert.ok(boss > explore, 'Boss 二阶段应叠更多层：' + boss + ' vs ' + explore);
+});
+
+test('新增音效（登场 / 胜利 / 低血 / 冲刺 / 增援 / 成就）都能发声', () => {
+  const { api, nodes } = loadWithAudio();
+  for (const name of ['bossRoar', 'victory', 'gameover', 'lowHealth', 'dash', 'summon', 'achievement']) {
+    nodes.osc.length = 0;
+    nodes.noise.length = 0;
+    assert.equal(api.sfx(name), true, name + ' 应可播放');
+    assert.ok(nodes.osc.length + nodes.noise.length > 0, name + ' 没有产生任何声音');
+  }
+});
