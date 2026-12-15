@@ -1,4 +1,7 @@
-/* 深绿回声 · 灰盒原型 v0.11
+/* 深绿回声 · 灰盒原型 v0.12
+ * v0.12：Build 跨关保留——改件、遗物、武器解锁与 MK 等级跟着关卡走，只在标题开局 / 重开时清空；
+ *        新增穿钉磁轨（贯穿）与榴弹发射器（范围爆炸）两把武器，K 在已解锁武器间循环；
+ *        武器等级上限提到 MK III，改件池按关卡解锁 II / III 级（回收弹仓 / 翻滚余能 / 险境直觉）。
  * v0.11：第三关补齐 Boss「多臂实验体」——两条可破坏手臂做护甲，拆完进入破防硬直；
  *        新增可破坏孢子囊（挡子弹 / 接触扣血），以及改造研究员与链接细胞两种敌人。
  * v0.10：第三关「无声研究所」探索段——固定激光栅栏（周期开关 + 预警）、悬浮警戒球、
@@ -217,6 +220,7 @@
     ],
     pickups: [
       { x: 1400, y: GROUND_Y, type: 'ammo' },
+      { x: 1560, y: GROUND_Y, type: 'weapon', weapon: 'rail' },
       { x: 2200, y: GROUND_Y, type: 'health' },
       { x: 2960, y: GROUND_Y, type: 'cache' },
       { x: 3560, y: GROUND_Y, type: 'health' },
@@ -269,6 +273,7 @@
       { type: 'drone', x: 3900, y: 430, w: 56, h: 56, hp: 3, maxHp: 3, cd: 1.8, tele: 0 },
     ],
     pickups: [
+      { x: 900, y: GROUND_Y, type: 'weapon', weapon: 'grenade' },
       { x: 1600, y: GROUND_Y, type: 'ammo' },
       { x: 2500, y: GROUND_Y, type: 'health' },
       { x: 3100, y: GROUND_Y, type: 'cache' },
@@ -323,6 +328,20 @@
   const MOD_SLOTS = 3;
   const RECYCLE_FULL = 3;
   const RECYCLE_MAG_KILLS = 12;
+  // 武器表：射速 / 弹药上限 / 伤害都按这里取，新增武器只改这一处。rifle 无限弹药。
+  const WEAPONS = {
+    rifle: { name: '脉冲步枪', order: 0, maxAmmo: 0, startAmmo: 0, pickup: 0 },
+    shotgun: { name: '弧光散射', order: 1, maxAmmo: 16, startAmmo: 8, pickup: 8 },
+    rail: { name: '穿钉磁轨', order: 2, maxAmmo: 6, startAmmo: 3, pickup: 3 },
+    grenade: { name: '榴弹发射器', order: 3, maxAmmo: 6, startAmmo: 3, pickup: 3 },
+  };
+  const WEAPON_ORDER = Object.keys(WEAPONS).sort((a, b) => WEAPONS[a].order - WEAPONS[b].order);
+  // 改件家族按已拥有的最高级结算效果，避免同族多级互相叠加。
+  const MOD_FAMILIES = {
+    recycleMag: { kills: { 1: 12, 2: 8, 3: 5 } },
+    rollSurplus: { scale: { 1: 0.92, 2: 0.85, 3: 0.78 } },
+    dangerInstinct: { reduce: { 1: 1, 2: 2, 3: 3 }, cd: { 1: 8, 2: 6, 3: 5 } },
+  };
   // 粒子和子弹都有硬上限，超了丢最旧的一批，避免长时间战斗后卡顿。
   const MAX_PARTICLES = 260;
   const MAX_BULLETS = 140;
@@ -332,21 +351,51 @@
     return list;
   }
 
-  // 首关三候选固定为三个 I 级改件，都不改玩家基础能力。
+  // 改件按家族分三级：I 级首关就出，II / III 级随关卡推进解锁（minLevel 是关卡下标）。
   const MOD_POOL = [
     {
-      id: 'recycleMag', name: '回收弹仓 I', tier: 1, kind: 'mod',
+      id: 'recycleMag', family: 'recycleMag', name: '回收弹仓 I', tier: 1, minLevel: 0, kind: 'mod',
       effect: '特殊武器每累计击杀 12 个敌人，返还 1 发弹药',
       cost: '',
     },
     {
-      id: 'rollSurplus', name: '翻滚余能 I', tier: 1, kind: 'mod',
+      id: 'rollSurplus', family: 'rollSurplus', name: '翻滚余能 I', tier: 1, minLevel: 0, kind: 'mod',
       effect: '翻滚结束后 1.5 秒内，射击间隔 ×0.92',
       cost: '',
     },
     {
-      id: 'dangerInstinct', name: '险境直觉 I', tier: 1, kind: 'mod',
+      id: 'dangerInstinct', family: 'dangerInstinct', name: '险境直觉 I', tier: 1, minLevel: 0, kind: 'mod',
       effect: '受击后 2 秒内，下一次伤害减 1；每 8 秒最多一次',
+      cost: '',
+    },
+    {
+      id: 'recycleMagII', family: 'recycleMag', name: '回收弹仓 II', tier: 2, minLevel: 1, kind: 'mod',
+      effect: '特殊武器每累计击杀 8 个敌人，返还 1 发弹药',
+      cost: '',
+    },
+    {
+      id: 'rollSurplusII', family: 'rollSurplus', name: '翻滚余能 II', tier: 2, minLevel: 1, kind: 'mod',
+      effect: '翻滚结束后 1.5 秒内，射击间隔 ×0.85',
+      cost: '',
+    },
+    {
+      id: 'dangerInstinctII', family: 'dangerInstinct', name: '险境直觉 II', tier: 2, minLevel: 1, kind: 'mod',
+      effect: '受击后 2 秒内，下一次伤害减 2；每 6 秒最多一次',
+      cost: '',
+    },
+    {
+      id: 'recycleMagIII', family: 'recycleMag', name: '回收弹仓 III', tier: 3, minLevel: 2, kind: 'mod',
+      effect: '特殊武器每累计击杀 5 个敌人，返还 1 发弹药',
+      cost: '',
+    },
+    {
+      id: 'rollSurplusIII', family: 'rollSurplus', name: '翻滚余能 III', tier: 3, minLevel: 2, kind: 'mod',
+      effect: '翻滚结束后 1.5 秒内，射击间隔 ×0.78',
+      cost: '',
+    },
+    {
+      id: 'dangerInstinctIII', family: 'dangerInstinct', name: '险境直觉 III', tier: 3, minLevel: 2, kind: 'mod',
+      effect: '受击后 2 秒内，下一次伤害减 3；每 5 秒最多一次',
       cost: '',
     },
   ];
@@ -373,15 +422,19 @@
   let winTimer = 0;
   let deaths = 0;
   let hintsShown = {};
-  let build = {
-    mods: [],
-    relic: null,
-    support: { id: 'beacon', charges: 1, cd: 0 },
-    recycle: 0,
-    kills: 0,
-    rerollUsed: false,
-    weaponMk: { rifle: 1, shotgun: 1 },
-  };
+  function makeBuild() {
+    return {
+      mods: [],
+      relic: null,
+      support: { id: 'beacon', charges: 1, cd: 0 },
+      recycle: 0,
+      kills: 0,
+      rerollUsed: false,
+      weaponMk: { rifle: 1, shotgun: 1, rail: 1, grenade: 1 },
+      ownedWeapons: ['rifle', 'shotgun'],
+    };
+  }
+  let build = makeBuild();
   let rewardNode = null;   // 精英哨戒炮清空后落下的改件容器
   let rewardPanel = null;  // 暂停式三选一面板
   let camera = { x: 0 };
@@ -389,6 +442,8 @@
   let deadTimer = 0;
   let weapon = 'rifle';
   let ammo = 8;
+  let railAmmo = 0;
+  let grenadeAmmo = 0;
   // assist：仅锁前方目标，保持锁定；full：旧版任意方向最近目标；manual：关闭辅助与自动射击
   let aimMode = 'assist';
   let aimTarget = null;
@@ -839,7 +894,11 @@
     return 'off';
   }
 
-  function resetGame() {
+  // preserveBuild：过关切关时沿用已有改件、遗物、武器解锁与 MK 等级，
+  // 只重置关卡相关的实体与玩家位置。标题开局 / R 重开 / 落地结算都走全新 Build。
+  function resetGame(options = {}) {
+    const keep = options.preserveBuild ? build : null;
+    const keepWeapon = options.preserveBuild ? weapon : null;
     const level = currentLevel();
     blocks = level.blocks;
     platforms = makePlatforms(level);
@@ -866,15 +925,7 @@
     boss = null;
     beams = [];
     hazards = [];
-    build = {
-      mods: [],
-      relic: null,
-      support: { id: 'beacon', charges: 1, cd: 0 },
-      recycle: 0,
-      kills: 0,
-      rerollUsed: false,
-      weaponMk: { rifle: 1, shotgun: 1 },
-    };
+    build = keep || makeBuild();
     rewardNode = null;
     rewardPanel = null;
     winTimer = 0;
@@ -884,14 +935,21 @@
     shake = 0;
     platformShake = 0;
     deadTimer = 0;
-    weapon = 'rifle';
-    ammo = 8;
+    weapon = keepWeapon && build.ownedWeapons.includes(keepWeapon) ? keepWeapon : 'rifle';
+    ammo = WEAPONS.shotgun.startAmmo;
+    railAmmo = build.ownedWeapons.includes('rail') ? WEAPONS.rail.startAmmo : 0;
+    grenadeAmmo = build.ownedWeapons.includes('grenade') ? WEAPONS.grenade.startAmmo : 0;
     aimTarget = null;
     elapsed = 0;
     runFarthest = 0;
     lives = HARDCORE_LIVES;
     waterTick = 0;
     toastT = 0;
+    // 遗物扣掉的最大生命要在新一关重新结算一次。
+    if (build.relic === 'symbioticFilter') {
+      player.maxHp = Math.max(1, player.maxHp - 1);
+      player.hp = player.maxHp;
+    }
     state = 'play';
     applyStance('stand');
   }
@@ -900,10 +958,10 @@
     return currentLevel().enemies.map(def => Object.assign({ flash: 0, dead: false }, def));
   }
 
-  // 切关与推进：关卡数据、出生点、战场都跟着 levelIndex 走。
+  // 切关与推进：关卡数据、出生点、战场都跟着 levelIndex 走；Build 跨关保留。
   function loadLevel(index) {
     levelIndex = clamp(Math.round(index), 0, LEVELS.length - 1);
-    resetGame();
+    resetGame({ preserveBuild: true });
     showToast('关卡 ' + (levelIndex + 1) + ' · ' + currentLevel().name);
     return levelIndex;
   }
@@ -1474,22 +1532,62 @@
     sfx('jump');
   }
 
+  function weaponName(w) {
+    return (WEAPONS[w] || WEAPONS.rifle).name;
+  }
+
+  function weaponAmmo(w) {
+    if (w === 'shotgun') return ammo;
+    if (w === 'rail') return railAmmo;
+    if (w === 'grenade') return grenadeAmmo;
+    return Infinity;
+  }
+
+  function setWeaponAmmo(w, value) {
+    const cap = (WEAPONS[w] || WEAPONS.rifle).maxAmmo;
+    const next = clamp(Math.round(value), 0, cap);
+    if (w === 'shotgun') ammo = next;
+    else if (w === 'rail') railAmmo = next;
+    else if (w === 'grenade') grenadeAmmo = next;
+  }
+
+  function addWeaponAmmo(w, n) {
+    if (!WEAPONS[w] || WEAPONS[w].maxAmmo <= 0) return 0;
+    if (!build.ownedWeapons.includes(w)) return 0;
+    const before = weaponAmmo(w);
+    setWeaponAmmo(w, before + n);
+    return weaponAmmo(w) - before;
+  }
+
+  function ammoText(w) {
+    return weaponAmmo(w) === Infinity ? '无限' : weaponAmmo(w) + ' 发';
+  }
+
+  // 拾取武器：还没解锁就直接给，已经有就补弹药。
+  function grantWeapon(w) {
+    if (!WEAPONS[w] || w === 'rifle') return false;
+    const had = build.ownedWeapons.includes(w);
+    if (!had) build.ownedWeapons.push(w);
+    addWeaponAmmo(w, WEAPONS[w].pickup);
+    weapon = w;
+    showToast((had ? '补充：' : '获得武器：') + weaponName(w) + ' · ' + ammoText(w));
+    return true;
+  }
+
   function switchWeapon() {
     if (state !== 'play') return;
-    if (weapon === 'rifle') {
-      if (ammo <= 0) {
-        sfx('empty');
-        showToast('散射弹药耗尽');
-        return;
-      }
-      weapon = 'shotgun';
+    const owned = WEAPON_ORDER.filter(w => build.ownedWeapons.includes(w));
+    const start = owned.indexOf(weapon);
+    for (let i = 1; i < owned.length; i += 1) {
+      const next = owned[(start + i) % owned.length];
+      if (next === weapon || weaponAmmo(next) <= 0) continue;
+      weapon = next;
       sfx('switchWeapon');
-      showToast('切换：弧光散射 · ' + ammo + ' 发（需手动射击）');
-    } else {
-      weapon = 'rifle';
-      sfx('switchWeapon');
-      showToast('切换：脉冲步枪 · 无限');
+      showToast('切换：' + weaponName(next) + ' · ' + ammoText(next));
+      return;
     }
+    sfx('empty');
+    showToast('特殊武器弹药耗尽');
   }
 
   function showToast(t) {
@@ -1504,6 +1602,28 @@
 
   function modById(id) {
     return MOD_POOL.find(m => m.id === id) || null;
+  }
+
+  // 已拥有的同族最高等级；0 表示没有这个家族。
+  function modTier(family) {
+    let best = 0;
+    for (const m of MOD_POOL) {
+      if (m.family !== family) continue;
+      if (m.tier > best && hasMod(m.id)) best = m.tier;
+    }
+    return best;
+  }
+
+  function modStat(family, key, fallback) {
+    const tier = modTier(family);
+    if (!tier) return fallback;
+    const table = MOD_FAMILIES[family] && MOD_FAMILIES[family][key];
+    return table && table[tier] !== undefined ? table[tier] : fallback;
+  }
+
+  // 当前关卡能出的改件：minLevel 控制了 II / III 级改件的解锁进度。
+  function availableMods() {
+    return MOD_POOL.filter(m => (m.minLevel || 0) <= levelIndex);
   }
 
   function healPlayer(amount) {
@@ -1522,10 +1642,11 @@
     return true;
   }
 
-  // 未拥有的候选优先占位；三张里重复过多时，重复卡自然被挤到后面。
+  // 未拥有的候选优先占位；高等级改件优先，重复卡自然被挤到后面。
   function dealRewardCards() {
-    const unowned = MOD_POOL.filter(m => !hasMod(m.id));
-    const owned = MOD_POOL.filter(m => hasMod(m.id));
+    const avail = availableMods();
+    const unowned = avail.filter(m => !hasMod(m.id)).sort((a, b) => b.tier - a.tier);
+    const owned = avail.filter(m => hasMod(m.id)).sort((a, b) => b.tier - a.tier);
     const picked = unowned.slice(0, MOD_SLOTS);
     for (const m of owned) {
       if (picked.length >= MOD_SLOTS) break;
@@ -1719,10 +1840,14 @@
     warnRock() { noise(0.12, { gain: 0.12, filter: 240, q: 0.8 }); noise(0.1, { gain: 0.1, filter: 260, q: 0.8, delay: 0.16 }); },
     drill() { noise(0.5, { gain: 0.18, filter: 900, q: 0.6 }); tone(90, 0.5, { type: 'sawtooth', gain: 0.14, to: 140 }); },
     rockFall() { noise(0.3, { gain: 0.16, filter: 320, q: 0.7 }); tone(70, 0.26, { type: 'sine', gain: 0.14, to: 44 }); },
+    rail() { noise(0.12, { gain: 0.2, filter: 4200, q: 3 }); tone(1250, 0.14, { type: 'triangle', gain: 0.12, to: 480 }); },
+    grenade() { noise(0.1, { gain: 0.14, filter: 700, q: 1 }); tone(150, 0.1, { type: 'square', gain: 0.09, to: 110 }); },
+    explode() { noise(0.42, { gain: 0.3, filter: 260, q: 0.6 }); tone(46, 0.4, { type: 'sine', gain: 0.26, to: 28 }); },
+    weaponGet() { [523, 784, 1046].forEach((f, i) => tone(f, 0.16, { type: 'triangle', gain: 0.1, delay: i * 0.07 })); },
   };
 
   // 连续命中同一个目标时做 30 ms 节流，避免叠成噪音。
-  const SFX_THROTTLE = { rifle: 0.03, shotgun: 0.05, hitFlesh: 0.03, hitShell: 0.03, hurt: 0.08 };
+  const SFX_THROTTLE = { rifle: 0.03, shotgun: 0.05, hitFlesh: 0.03, hitShell: 0.03, hurt: 0.08, explode: 0.08 };
 
   function sfx(name) {
     if (muted) return false;
@@ -1812,11 +1937,25 @@
     showToast(label);
   }
 
+  // MK 等级只改伤害 / 弹丸数 / 爆炸半径，不改基础射速。
+  function weaponDamage(w) {
+    const mk = build.weaponMk[w] || 1;
+    if (w === 'rifle') return mk;
+    if (w === 'rail') return 2 + mk;
+    if (w === 'grenade') return 1 + mk;
+    return 1;
+  }
+
+  function mkTag(w) {
+    const mk = build.weaponMk[w] || 1;
+    return mk >= 3 ? ' MK III' : mk === 2 ? ' MK II' : '';
+  }
+
   function shoot() {
     const p = player;
     const s = shoulder();
     const ang = currentAimAngle(s);
-    const cdScale = p.surplus > 0 ? 0.92 : 1;
+    const cdScale = p.surplus > 0 ? modStat('rollSurplus', 'scale', 0.92) : 1;
     p.muzzle = 0.06;
 
     if (weapon === 'rifle') {
@@ -1825,15 +1964,15 @@
       bullets.push({
         x: s.x + Math.cos(ang) * 30, y: s.y + Math.sin(ang) * 30,
         vx: Math.cos(ang) * 1280, vy: Math.sin(ang) * 1280,
-        r: 4, life: 1.1, friendly: true, damage: build.weaponMk.rifle >= 2 ? 2 : 1,
+        r: 4, life: 1.1, friendly: true, damage: weaponDamage('rifle'),
         grav: 0, color: '#d8fff7', weapon: 'rifle',
       });
       burst(s.x + Math.cos(ang) * 34, s.y + Math.sin(ang) * 34, '#d8fff7', 3, 90);
-    } else {
+    } else if (weapon === 'shotgun') {
       p.fireCd = 0.55 * cdScale;
       ammo -= 1;
       sfx('shotgun');
-      const spreadMax = build.weaponMk.shotgun >= 2 ? 4 : 3;
+      const spreadMax = 2 + (build.weaponMk.shotgun || 1);
       for (let i = -spreadMax; i <= spreadMax; i++) {
         const a = ang + i * 0.085 + rand(-0.015, 0.015);
         bullets.push({
@@ -1845,10 +1984,72 @@
       }
       shake = Math.max(shake, 4);
       if (ammo <= 0) {
+        ammo = 0;
         weapon = 'rifle';
         showToast('散射弹药耗尽，切回步枪');
       }
+    } else if (weapon === 'rail') {
+      p.fireCd = 0.7 * cdScale;
+      railAmmo -= 1;
+      sfx('rail');
+      // 穿钉：高伤、高速、可贯穿 3 个目标，但射速慢。
+      bullets.push({
+        x: s.x + Math.cos(ang) * 34, y: s.y + Math.sin(ang) * 34,
+        vx: Math.cos(ang) * 2100, vy: Math.sin(ang) * 2100,
+        r: 5, life: 0.9, friendly: true, damage: weaponDamage('rail'),
+        grav: 0, color: '#9ad8ff', weapon: 'rail', pierce: 3,
+      });
+      burst(s.x + Math.cos(ang) * 38, s.y + Math.sin(ang) * 38, '#9ad8ff', 6, 150);
+      shake = Math.max(shake, 6);
+      if (railAmmo <= 0) {
+        railAmmo = 0;
+        if (weapon === 'rail') weapon = 'rifle';
+        showToast('磁轨钉耗尽，切回步枪');
+      }
+    } else if (weapon === 'grenade') {
+      p.fireCd = 0.9 * cdScale;
+      grenadeAmmo -= 1;
+      sfx('grenade');
+      // 榴弹：抛物线飞行，落地 / 命中后范围爆炸。
+      bullets.push({
+        x: s.x + Math.cos(ang) * 26, y: s.y + Math.sin(ang) * 26,
+        vx: Math.cos(ang) * 760, vy: Math.sin(ang) * 760 - 120,
+        r: 7, life: 1.6, friendly: true, damage: weaponDamage('grenade'),
+        grav: 900, color: '#ffb066', weapon: 'grenade',
+        explode: { radius: 110 + (build.weaponMk.grenade || 1) * 20 },
+      });
+      if (grenadeAmmo <= 0) {
+        grenadeAmmo = 0;
+        weapon = 'rifle';
+        showToast('榴弹耗尽，切回步枪');
+      }
     }
+  }
+
+  // 榴弹爆炸：对落点范围内的敌人与孢子囊结算伤害。
+  function explodeAt(x, y, spec) {
+    const radius = (spec && spec.radius) || 120;
+    const damage = (spec && spec.damage) || 2;
+    const inRange = b => Math.hypot((b.x + b.w / 2) - x, (b.y + b.h / 2) - y) <= radius + Math.max(b.w, b.h) * 0.4;
+    for (const e of enemies) {
+      if (e.dead || !inRange(ebox(e))) continue;
+      e.hp -= damage;
+      e.flash = 0.12;
+      if (e.hp <= 0) killEnemy(e, 'grenade');
+    }
+    for (const sp of spores) {
+      if (sp.dead || !inRange(sporeBox(sp))) continue;
+      sp.hp -= damage;
+      sp.flash = 0.12;
+      if (sp.hp <= 0) {
+        sp.dead = true;
+        burst(sp.x, sp.y - 40, '#b7e34a', 22, 240);
+      }
+    }
+    burst(x, y, '#ffb066', 26, 300);
+    burst(x, y, '#ffe8b0', 12, 200);
+    shake = Math.max(shake, 9);
+    sfx('explode');
   }
 
   // ---------- 敌人 ----------
@@ -1973,11 +2174,12 @@
     let dmg = n;
     // 硬核：任何命中都直接倒地，护盾类改件只影响普通难度。
     if (isHardcore()) dmg = player.hp;
-    // 险境直觉：受击后开出一个 2 秒窗口，窗口内的下一次伤害减 1。
-    if (hasMod('dangerInstinct') && player.guardWindow > 0 && !isHardcore()) {
-      dmg = Math.max(0, dmg - 1);
+    // 险境直觉：受击后开出一个 2 秒窗口，窗口内的下一次伤害按等级减免。
+    const guardReduce = modStat('dangerInstinct', 'reduce', 0);
+    if (guardReduce > 0 && player.guardWindow > 0 && !isHardcore()) {
+      dmg = Math.max(0, dmg - guardReduce);
       player.guardWindow = 0;
-      if (dmg === 0) showToast('险境直觉：吸收 1 点伤害');
+      if (dmg === 0) showToast('险境直觉：吸收 ' + guardReduce + ' 点伤害');
     }
 
     player.hp -= dmg;
@@ -1987,8 +2189,9 @@
     sfx('hurt');
     burst(player.x, player.y - player.h * 0.6, '#ff8a6a', 10, 210);
 
-    if (hasMod('dangerInstinct') && player.guardCd <= 0) {
-      player.guardCd = 8;
+    const guardCd = modStat('dangerInstinct', 'cd', 0);
+    if (guardCd > 0 && player.guardCd <= 0) {
+      player.guardCd = guardCd;
       player.guardWindow = 2;
     }
 
@@ -2137,7 +2340,7 @@
         const want = p.preStance;
         if (want === 'stand' && !canFit(PLAYER.hStand)) applyStance(canFit(PLAYER.hCrouch) ? 'crouch' : 'prone');
         else applyStance(want);
-        if (hasMod('rollSurplus')) p.surplus = 1.5;
+        if (modTier('rollSurplus')) p.surplus = 1.5;
       }
     } else {
       let ax = 0;
@@ -2186,7 +2389,9 @@
       if (!cp.active && Math.abs(p.x - cp.x) < 55 && Math.abs(p.y - GROUND_Y) < 120) {
         cp.active = true;
         p.hp = p.maxHp;
-        ammo = Math.max(ammo, 8);
+        addWeaponAmmo('shotgun', WEAPONS.shotgun.pickup);
+        addWeaponAmmo('rail', WEAPONS.rail.pickup);
+        addWeaponAmmo('grenade', WEAPONS.grenade.pickup);
         showToast('检查点已激活 · 生命与弹药补满');
         sfx('checkpoint');
         recordProgress();
@@ -2237,7 +2442,16 @@
       if (it.taken) continue;
       if (Math.abs(p.x - it.x) < 46 && Math.abs(p.y - it.y) < 100) {
         it.taken = true;
-        if (it.type === 'ammo') { ammo = Math.min(16, ammo + 8); showToast('拾取：散射弹药 +8'); sfx('pickupAmmo'); }
+        if (it.type === 'ammo') {
+          addWeaponAmmo('shotgun', 8);
+          addWeaponAmmo('rail', 2);
+          addWeaponAmmo('grenade', 2);
+          showToast('拾取：特殊弹药 +8 / 磁轨 +2 / 榴弹 +2');
+          sfx('pickupAmmo');
+        }
+        if (it.type === 'weapon') {
+          if (grantWeapon(it.weapon)) sfx('weaponGet');
+        }
         if (it.type === 'health') {
           const gain = healPlayer(2);
           showToast('拾取：急救喷雾 · 恢复 ' + gain + ' 格');
@@ -2245,11 +2459,16 @@
         }
         if (it.type === 'cache') {
           const gain = healPlayer(2);
-          ammo = Math.min(16, ammo + 8);
-          showToast('整备箱：恢复 ' + gain + ' 格 · 弹药 +8');
+          addWeaponAmmo('shotgun', 8);
+          addWeaponAmmo('rail', 2);
+          addWeaponAmmo('grenade', 2);
+          showToast('整备箱：恢复 ' + gain + ' 格 · 弹药补满');
           sfx('pickupCache');
         }
-        burst(it.x, it.y - 30, it.type === 'ammo' ? '#ffe0a8' : it.type === 'cache' ? '#e8843c' : '#7dffb0', 12, 160);
+        const pickColor = it.type === 'ammo' ? '#ffe0a8'
+          : it.type === 'cache' ? '#e8843c'
+            : it.type === 'weapon' ? '#9ad8ff' : '#7dffb0';
+        burst(it.x, it.y - 30, pickColor, 12, 160);
       }
     }
 
@@ -2285,6 +2504,56 @@
     }
   }
 
+  // 命中结算：有贯穿次数就保留子弹并记录已打中的目标，否则命中即销毁。
+  function consumeHit(b, e) {
+    if (b.pierce > 0) {
+      b.pierce -= 1;
+      if (!b.hitList) b.hitList = [];
+      b.hitList.push(e);
+      return false;
+    }
+    b.dead = true;
+    return true;
+  }
+
+  // 统一的敌人死亡结算：回收弹仓、精英掉落、Boss 通关都在这里。
+  function killEnemy(e, sourceWeapon) {
+    if (e.dead) return;
+    e.dead = true;
+    sfx('enemyDeath');
+    burst(e.x, e.y - e.h / 2, e.type === 'turret' ? '#ff9a6a' : e.type === 'boss' ? '#57d0c3' : '#b7e34a',
+      e.type === 'boss' ? 40 : 18, e.type === 'boss' ? 320 : 220);
+    shake = Math.max(shake, e.type === 'boss' ? 13 : 5);
+
+    // 回收弹仓：特殊武器累计击杀一定数量返还 1 发，阈值随改件等级下降。
+    const recycleTier = modTier('recycleMag');
+    if (recycleTier && sourceWeapon && sourceWeapon !== 'rifle' && !e.minion) {
+      const need = modStat('recycleMag', 'kills', RECYCLE_MAG_KILLS);
+      build.kills += 1;
+      if (build.kills >= need) {
+        build.kills -= need;
+        const gained = addWeaponAmmo(sourceWeapon, 1);
+        if (gained > 0) showToast('回收弹仓：返还 1 发' + weaponName(sourceWeapon) + '弹药');
+      }
+    }
+
+    if (e.type === 'turret' && e.elite && !rewardNode) {
+      rewardNode = { x: e.x, y: GROUND_Y, opened: false };
+      showToast('精英哨戒炮已清空 · 改件容器落地');
+    }
+
+    if (e.type === 'boss') {
+      bossArena.cleared = true;
+      beams = [];
+      hazards = [];
+      for (const m of enemies) if (m.minion) m.dead = true;
+      const before = build.weaponMk[weapon] || 1;
+      build.weaponMk[weapon] = Math.min(3, before + 1);
+      winTimer = 1.8;
+      showToast(currentLevel().bossName + ' 已沉默 · ' + weaponName(weapon) + mkTag(weapon));
+    }
+  }
+
   function updateBullets(dt) {
     trimOldest(bullets, MAX_BULLETS);
     for (const b of bullets) {
@@ -2295,6 +2564,7 @@
 
       if (b.life <= 0 || b.x < -80 || b.x > levelWidth() + 80 || b.y > H + 120) {
         b.dead = true;
+        if (b.explode) explodeAt(b.x, b.y, b.explode);
         continue;
       }
 
@@ -2304,7 +2574,8 @@
       }
       if (hitWall) {
         b.dead = true;
-        burst(b.x, b.y, b.color, 3, 80);
+        if (b.explode) explodeAt(b.x, b.y, b.explode);
+        else burst(b.x, b.y, b.color, 3, 80);
         continue;
       }
 
@@ -2330,10 +2601,12 @@
             break;
           }
         }
-        if (hitSpore) continue;
+        if (hitSpore) { if (b.explode) explodeAt(b.x, b.y, b.explode); continue; }
 
         for (const e of enemies) {
           if (e.dead) continue;
+          // 贯穿弹打过的目标记在 hitList 里，避免同一发子弹反复命中同一个敌人。
+          if (b.hitList && b.hitList.includes(e)) continue;
 
           // 多臂实验体的手臂判定盒伸在机体两侧，先单独判定。
           if (e.type === 'boss' && e.bossKind === 'multiarm' && e.arms) {
@@ -2341,7 +2614,7 @@
             if (arm) {
               arm.hp -= b.damage;
               arm.flash = 0.12;
-              b.dead = true;
+              if (!consumeHit(b, e) && b.explode) explodeAt(b.x, b.y, b.explode);
               burst(b.x, b.y, '#d8b48a', 6, 140);
               sfx('hitShell');
               if (arm.hp <= 0) {
@@ -2359,7 +2632,8 @@
                   showToast('手臂断裂 · 再拆另一条');
                 }
               }
-              break;
+              if (b.dead) break;
+              continue;
             }
           }
 
@@ -2379,41 +2653,12 @@
             }
             e.hp -= dmg;
             e.flash = 0.12;
-            b.dead = true;
+            consumeHit(b, e);
             burst(b.x, b.y, '#fff4d0', 4, 120);
             sfx(e.type === 'boss' || e.type === 'turret' ? 'hitShell' : 'hitFlesh');
-            if (e.hp <= 0) {
-              e.dead = true;
-              sfx('enemyDeath');
-              burst(e.x, e.y - e.h / 2, e.type === 'turret' ? '#ff9a6a' : e.type === 'boss' ? '#57d0c3' : '#b7e34a', e.type === 'boss' ? 40 : 18, e.type === 'boss' ? 320 : 220);
-              shake = Math.max(shake, e.type === 'boss' ? 13 : 5);
-
-              // 回收弹仓：特殊武器累计击杀 12 个返还 1 发。
-              if (b.weapon === 'shotgun' && hasMod('recycleMag') && !e.minion) {
-                build.kills += 1;
-                if (build.kills >= RECYCLE_MAG_KILLS) {
-                  build.kills -= RECYCLE_MAG_KILLS;
-                  ammo = Math.min(16, ammo + 1);
-                  showToast('回收弹仓：返还 1 发散射弹药');
-                }
-              }
-
-              if (e.type === 'turret' && e.elite && !rewardNode) {
-                rewardNode = { x: e.x, y: GROUND_Y, opened: false };
-                showToast('精英哨戒炮已清空 · 改件容器落地');
-              }
-
-              if (e.type === 'boss') {
-                bossArena.cleared = true;
-                beams = [];
-                hazards = [];
-                for (const m of enemies) if (m.minion) m.dead = true;
-                build.weaponMk[weapon] = 2;
-                winTimer = 1.8;
-                showToast(currentLevel().bossName + ' 已沉默 · ' + (weapon === 'rifle' ? '脉冲步枪' : '弧光散射') + ' MK II');
-              }
-            }
-            break;
+            if (e.hp <= 0) killEnemy(e, b.weapon);
+            if (b.explode) explodeAt(b.x, b.y, b.explode);
+            if (b.dead) break;
           }
         }
       } else {
@@ -2844,16 +3089,23 @@
       const bob = Math.sin(elapsed * 3 + it.x) * 4;
       const isAmmo = it.type === 'ammo';
       const isCache = it.type === 'cache';
+      const isWeapon = it.type === 'weapon';
+      const edge = isCache ? '#e8843c' : isWeapon ? '#9ad8ff' : isAmmo ? '#ffe0a8' : '#7dffb0';
       ctx.fillStyle = isCache ? '#3a2c22' : isAmmo ? '#3a3a2c' : '#2c3a31';
       rr(it.x - 18, it.y - 34 + bob, 36, 28, 5);
       ctx.fill();
-      ctx.strokeStyle = isCache ? '#e8843c' : isAmmo ? '#ffe0a8' : '#7dffb0';
+      ctx.strokeStyle = edge;
       ctx.lineWidth = 2;
       ctx.stroke();
-      ctx.fillStyle = isCache ? '#ffbd86' : isAmmo ? '#ffe0a8' : '#7dffb0';
+      ctx.fillStyle = isCache ? '#ffbd86' : isAmmo ? '#ffe0a8' : isWeapon ? '#9ad8ff' : '#7dffb0';
       ctx.font = '700 14px "PingFang SC", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(isCache ? '补' : isAmmo ? '弹' : '+', it.x, it.y - 14 + bob);
+      ctx.fillText(isCache ? '补' : isAmmo ? '弹' : isWeapon ? '武' : '+', it.x, it.y - 14 + bob);
+      if (isWeapon) {
+        ctx.fillStyle = 'rgba(154,216,255,.85)';
+        ctx.font = '600 12px "PingFang SC", sans-serif';
+        ctx.fillText(weaponName(it.weapon), it.x, it.y - 44 + bob);
+      }
     }
 
     // 改件容器（精英哨戒炮掉落）
@@ -3514,15 +3766,16 @@
     ctx.save();
     ctx.translate(lx, ly);
     ctx.rotate(ang);
-    ctx.fillStyle = weapon === 'shotgun' ? '#c9a26a' : '#cfd8ce';
-    rr(0, -5, weapon === 'shotgun' ? 34 : 42, 10, 4);
+    const gunLen = weapon === 'shotgun' ? 34 : weapon === 'rail' ? 52 : weapon === 'grenade' ? 30 : 42;
+    ctx.fillStyle = weapon === 'shotgun' ? '#c9a26a' : weapon === 'rail' ? '#7fb6d8' : weapon === 'grenade' ? '#a8a06a' : '#cfd8ce';
+    rr(0, -5, gunLen, 10, 4);
     ctx.fill();
     ctx.fillStyle = '#2b3a31';
     ctx.fillRect(4, 2, 12, 8);
     if (p.muzzle > 0) {
       ctx.fillStyle = '#fff0b8';
       ctx.beginPath();
-      ctx.arc(weapon === 'shotgun' ? 38 : 46, 0, 8, 0, Math.PI * 2);
+      ctx.arc(gunLen + 4, 0, 8, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
@@ -3539,8 +3792,7 @@
     }
     ctx.fillStyle = '#cfd8ce';
     ctx.font = '600 14px "PingFang SC", sans-serif';
-    const mkLabel = build.weaponMk[weapon] >= 2 ? ' MK II' : '';
-    ctx.fillText(weapon === 'rifle' ? '脉冲步枪 · 无限' + mkLabel : '弧光散射 · ' + ammo + ' 发' + mkLabel, 26, 62);
+    ctx.fillText(weaponName(weapon) + ' · ' + ammoText(weapon) + mkTag(weapon), 26, 62);
 
     if (isHardcore()) {
       ctx.fillStyle = lives > 1 ? '#ff9a6a' : '#ff5f4a';
@@ -3566,6 +3818,18 @@
       ctx.fillStyle = '#57d0c3';
       ctx.fillText('遗物：共生滤芯 · 恢复 +50% · 生命 -1', 26, 126);
     }
+
+    // 武器槽：已解锁的武器按 K 循环，当前武器高亮。
+    const slots = WEAPON_ORDER.filter(w => build.ownedWeapons.includes(w));
+    ctx.font = '600 12px "PingFang SC", sans-serif';
+    ctx.fillStyle = 'rgba(159,170,159,.7)';
+    ctx.fillText('K', 26, 148);
+    slots.forEach((w, i) => {
+      const x = 46 + i * 118;
+      const active = w === weapon;
+      ctx.fillStyle = active ? '#ffe0a8' : 'rgba(159,170,159,.55)';
+      ctx.fillText(weaponName(w) + (active ? ' ◀' : ''), x, 148);
+    });
 
     // 任务提示
     ctx.textAlign = 'center';
@@ -3827,7 +4091,7 @@
       ctx.fillText('深绿回声', W / 2, 250);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.11', W / 2, 292);
+      ctx.fillText('灰盒可玩原型 v0.12', W / 2, 292);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('三关段落：跑图、检查点、改件三选一、两阶段 Boss', W / 2, 348);
@@ -4250,6 +4514,7 @@
     resetGame, respawn, spawnBoss, startBossAttack, executeBossAttack, bossUpdate, bossCoreY, armBox,
     update, updateBullets, updateBeams, updateHazards, updateAimTarget,
     tryJump, roll, cycleStance, applyStance, canFit, shoot, switchWeapon, cycleAimMode, hurtPlayer,
+    grantWeapon, weaponName, weaponAmmo, addWeaponAmmo, modTier, explodeAt, killEnemy,
     openReward, closeReward, chooseReward, rerollReward, healPlayer, dealRewardCards, nearReward,
     sfx, toggleMute, resumeAudio,
     openPause, movePause, activatePause, openSettings, moveSettings, adjustSetting, activateSettings,
@@ -4275,7 +4540,15 @@
     get platformShake() { return platformShake; },
     get minionCap() { return MINION_CAP; },
     get weapon() { return weapon; },
+    set weapon(v) { if (WEAPONS[v]) weapon = v; },
     get ammo() { return ammo; },
+    set ammo(v) { ammo = clamp(Math.round(v), 0, WEAPONS.shotgun.maxAmmo); },
+    get railAmmo() { return railAmmo; },
+    set railAmmo(v) { railAmmo = clamp(Math.round(v), 0, WEAPONS.rail.maxAmmo); },
+    get grenadeAmmo() { return grenadeAmmo; },
+    set grenadeAmmo(v) { grenadeAmmo = clamp(Math.round(v), 0, WEAPONS.grenade.maxAmmo); },
+    get ownedWeapons() { return build.ownedWeapons; },
+    get weapons() { return WEAPONS; },
     get aimMode() { return aimMode; },
     get aimTarget() { return aimTarget; },
     get build() { return build; },
