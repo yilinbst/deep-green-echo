@@ -1,4 +1,6 @@
-/* 深绿回声 · 灰盒原型 v0.29
+/* 深绿回声 · 灰盒原型 v0.30
+ * v0.30：Boss 拆件第五台「环形孵化心」——俯视外环换成整张环图（六节壳、骨刺、菌斑一次画完），
+ *        中央孔正好让位给程序化核心，环随呼吸缓慢自转；核心判定、环形弹幕与投放增援不变。
  * v0.29：Boss 拆件第四台「门神」——左右护卫机换成位图机体，护盾单独成件：合上时整块盖住机体并压暗，
  *        收起时只留一截盾缘缩在脚下；露出的橙色核心仍按状态绘制，换边提示与预警带不变。
  * v0.28：Boss 拆件第三台「多臂实验体」——躯干与手臂拆成两张图：手臂垫在躯干后面按肩座挂载，
@@ -5623,6 +5625,17 @@
     ctx.save();
     ctx.translate(cx, cy);
 
+    if (bossArt.hatcheryRing) {
+      // 俯视外环：整张环图缓慢自转，中央孔正好让位给程序化核心
+      const s = 276;
+      ctx.save();
+      ctx.rotate(elapsed * 0.05);
+      if (e.flash > 0) {
+        try { ctx.filter = 'brightness(1.5)'; } catch (err13) { /* 忽略 */ }
+      }
+      ctx.drawImage(bossArt.hatcheryRing, -s / 2, -s / 2, s, s);
+      ctx.restore();
+    } else {
     // 外环硬壳：中心偏暗、边缘受光
     const shellGrad = ctx.createRadialGradient(-30, -40, 20, 0, 0, 124);
     shellGrad.addColorStop(0, e.flash > 0 ? '#fff6dc' : phase2 ? '#7d8c62' : '#6c7d58');
@@ -5669,6 +5682,8 @@
       ctx.beginPath();
       ctx.arc(sx, sy, 14, a + 0.4, a + 1.8);
       ctx.stroke();
+    }
+
     }
 
     // 核心
@@ -6243,6 +6258,7 @@
     multiarmArm: 'assets/boss-multiarm-arm.jpg',
     gatekeeperPod: 'assets/boss-gatekeeper-pod.jpg',
     gatekeeperShield: 'assets/boss-gatekeeper-shield.jpg',
+    hatcheryRing: 'assets/boss-hatchery-ring.jpg',
   };
   const bossArt = {};
 
@@ -7707,7 +7723,7 @@
       ctx.fillRect(W / 2 - lineW / 2, 208, lineW, 2);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.29', W / 2, 238);
+      ctx.fillText('灰盒可玩原型 v0.30', W / 2, 238);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('三年前，一支救援队在禁区失联；白塔封锁了整片区域。', W / 2, 288);
