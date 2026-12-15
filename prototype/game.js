@@ -1,4 +1,6 @@
-/* 深绿回声 · 灰盒原型 v0.26
+/* 深绿回声 · 灰盒原型 v0.27
+ * v0.27：Boss 拆件第二台「铁啮」——履带车体换成位图（履带、车体、舱盖、锈迹与菌丝一次画完），
+ *        矢量车体直接跳过；核心弱点下移到车体中段对齐立绘，钻头加安装座与滚动螺旋刃，长度与 drillBox 判定一致。
  * v0.26：Boss 拆件试点——回响救援机换成「躯干 + 左右手臂」两张图，手臂按肩座挂载、出招外张、硬直下垂；
  *        胸口圆孔对齐核心判定，探照灯/核心光晕/过热环/横扫预警仍由代码绘制；其余五个 Boss 仍走原程序化分支。
  * v0.25：敌人立绘——八种敌人各一张同风格位图（合计约 560 KB），运行时抠图按判定盒缩放、随移动摆动，
@@ -1605,7 +1607,8 @@
   }
 
   function bossCoreY(e) {
-    return e.y - (e.bossKind === 'ironchew' ? 96 : e.bossKind === 'multiarm' ? 128 : 130);
+    // 铁啮的弱点跟着立绘挪到车体中段，避免核心光晕浮在车顶
+    return e.y - (e.bossKind === 'ironchew' ? 72 : e.bossKind === 'multiarm' ? 128 : 130);
   }
 
   // 多臂实验体的两条手臂各有独立判定盒，站在机体的左右前方。
@@ -5775,6 +5778,7 @@
 
     // 履带：接地面压暗，履带块随移动滚动
     groundShadow(x, y + 4, 100, 0.34);
+    if (!bossArt.ironchewBody) {
     ctx.fillStyle = vgrad(y - 44, y, '#4d5851', '#232c27');
     rr(x - 96, y - 44, 192, 44, 10);
     ctx.fill();
@@ -5823,47 +5827,92 @@
     rr(x - 30, y - 172, 76, 34, 8);
     ctx.fill();
     glowBall(x + 8, y - 155, 9, phase2 ? '#ff7a5c' : '#ffb15c', 0.35);
+    }
 
-    // 钻头（朝突进方向，突进时高速旋转）
+    // 有立绘时用车体位图盖住上面的矢量履带与舱盖
+    if (bossArt.ironchewBody) drawIronchewBodyArt(e);
+
+    // 钻头（朝突进方向）：长度与 drillBox 对齐，突进时高速旋转
     const spin = e.charging > 0 ? elapsed * 26 : elapsed * 2;
+    const drilling = e.charging > 0;
+    const drillLen = 84;
+    const drillHalf = 30;
     ctx.save();
     ctx.translate(x + dir * 84, y - 72);
     ctx.scale(dir, 1);
     // 锥体：上缘受光、下缘压暗
-    const drillGrad = ctx.createLinearGradient(8, -34, 40, 34);
-    drillGrad.addColorStop(0, '#d3d8d0');
-    drillGrad.addColorStop(0.5, '#9aa39a');
-    drillGrad.addColorStop(1, '#5d665f');
-    ctx.fillStyle = drillGrad;
     ctx.beginPath();
-    ctx.moveTo(0, -34);
-    ctx.lineTo(46, 0);
-    ctx.lineTo(0, 34);
+    ctx.moveTo(0, -drillHalf);
+    ctx.lineTo(drillLen, 0);
+    ctx.lineTo(0, drillHalf);
     ctx.closePath();
+    const drillGrad = ctx.createLinearGradient(0, -drillHalf, 0, drillHalf);
+    drillGrad.addColorStop(0, '#cfd6ca');
+    drillGrad.addColorStop(0.44, '#96a094');
+    drillGrad.addColorStop(1, '#4d574f');
+    ctx.fillStyle = drillGrad;
     ctx.fill();
-    ctx.strokeStyle = '#3f4942';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    // 螺旋刃：突进时更亮
-    ctx.strokeStyle = e.charging > 0 ? 'rgba(255,240,200,.9)' : '#4a554d';
-    ctx.lineWidth = 3;
-    for (let i = 0; i < 3; i += 1) {
-      const t = ((spin + i * 0.66) % 1) * 46;
-      const half = 20 * (1 - t / 60);
+    // 螺旋刃：深色斜带 + 受光窄边，裁剪在锥体内随旋转向前滚动
+    ctx.save();
+    ctx.clip();
+    const scroll = (spin % 1) * 20;
+    ctx.lineCap = 'butt';
+    ctx.strokeStyle = 'rgba(38,48,42,.5)';
+    ctx.lineWidth = 11;
+    for (let i = -2; i < 7; i += 1) {
+      const bx = i * 20 + scroll;
       ctx.beginPath();
-      ctx.moveTo(t, -half);
-      ctx.lineTo(t, half);
+      ctx.moveTo(bx - 16, -36);
+      ctx.lineTo(bx + 20, 36);
       ctx.stroke();
     }
+    ctx.strokeStyle = 'rgba(255,252,240,.3)';
+    ctx.lineWidth = 3;
+    for (let i = -2; i < 7; i += 1) {
+      const bx = i * 20 + scroll + 8;
+      ctx.beginPath();
+      ctx.moveTo(bx - 16, -36);
+      ctx.lineTo(bx + 20, 36);
+      ctx.stroke();
+    }
+    ctx.restore();
+    // 收边与上缘高光
+    ctx.strokeStyle = '#333d37';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, -drillHalf);
+    ctx.lineTo(drillLen, 0);
+    ctx.lineTo(0, drillHalf);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,250,235,.45)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(4, -drillHalf + 5);
+    ctx.lineTo(drillLen - 6, -2);
+    ctx.stroke();
+    // 安装座：画在锥体之后压住接缝，让钻头咬进车头
+    ctx.fillStyle = '#3b453f';
+    rr(-14, -26, 22, 52, 6);
+    ctx.fill();
+    ctx.fillStyle = '#657167';
+    rr(-9, -21, 11, 42, 5);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(232,238,226,.28)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(-4, -18);
+    ctx.lineTo(-4, 18);
+    ctx.stroke();
     // 突进时的旋转残影
-    if (e.charging > 0) {
+    if (drilling) {
       ctx.save();
       ctx.globalAlpha = 0.35;
       ctx.strokeStyle = '#ffe0a8';
       ctx.lineWidth = 2;
       for (let i = 0; i < 2; i += 1) {
         ctx.beginPath();
-        ctx.arc(10, 0, 30 + i * 8, -0.6, 0.6);
+        ctx.arc(20, 0, 36 + i * 10, -0.6, 0.6);
         ctx.stroke();
       }
       ctx.restore();
@@ -5871,15 +5920,16 @@
     ctx.restore();
 
     // 动力核心（弱点）
+    const coreY = bossCoreY(e);
     const pulse = 1 + Math.sin(elapsed * 4) * 0.08;
-    const coreGlow = ctx.createRadialGradient(x, y - 96, 4, x, y - 96, 48);
+    const coreGlow = ctx.createRadialGradient(x, coreY, 4, x, coreY, 48);
     coreGlow.addColorStop(0, phase2 ? 'rgba(255,122,92,.45)' : 'rgba(255,177,92,.35)');
     coreGlow.addColorStop(1, 'rgba(255,177,92,0)');
     ctx.fillStyle = coreGlow;
-    ctx.fillRect(x - 52, y - 144, 104, 96);
+    ctx.fillRect(x - 52, coreY - 48, 104, 96);
     ctx.fillStyle = phase2 ? '#ff7a5c' : '#ffb15c';
     ctx.beginPath();
-    ctx.arc(x, y - 96, (phase2 ? 24 : 20) * pulse, 0, Math.PI * 2);
+    ctx.arc(x, coreY, (phase2 ? 24 : 20) * pulse, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = '#ffe0a8';
     ctx.lineWidth = 2;
@@ -5889,12 +5939,12 @@
       ctx.strokeStyle = 'rgba(255,255,255,.85)';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(x, y - 96, (phase2 ? 42 : 36) + Math.sin(elapsed * 12) * 4, 0, Math.PI * 2);
+      ctx.arc(x, coreY, (phase2 ? 42 : 36) + Math.sin(elapsed * 12) * 4, 0, Math.PI * 2);
       ctx.stroke();
       ctx.fillStyle = '#fff0b8';
       ctx.font = '600 12px "PingFang SC", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('核心过热', x, y - 156);
+      ctx.fillText('核心过热', x, coreY - 60);
     }
 
     // 突进中的钻头判定可视化：贴地的危险带，跳起即可越过。
@@ -6035,12 +6085,33 @@
     }
   }
 
+  // 铁啮：位图车体直接盖在矢量履带上，钻头与核心仍由原代码绘制（钻头需要旋转）
+  function drawIronchewBodyArt(e) {
+    const img = bossArt.ironchewBody;
+    if (!img) return;
+    const w = 232;
+    const h = w * (img.height / img.width);
+    ctx.save();
+    if (e.flash > 0) {
+      try { ctx.filter = 'brightness(1.5)'; } catch (err4) { /* 忽略 */ }
+    }
+    ctx.translate(e.x, e.y + 2);
+    if ((e.chargeDir || -1) > 0) ctx.scale(-1, 1);
+    // 车头（钻头座）略向外探，钻头还画在原坐标上，两者自然咬合
+    const left = -0.44 * w + 4;
+    ctx.drawImage(img, left, -h + 2, w, h);
+    // 舱顶警示灯：图里是静态灯罩，这里补一层会呼吸的光
+    glowBall(left + w * 0.43, -h + 0.2 * h, 7, e.phase === 2 ? '#ff7a5c' : '#ffb15c', 0.42);
+    ctx.restore();
+  }
+
   // ---------- Boss 拆件立绘 ----------
   // 第一个试点：回响救援机 = 躯干 + 左右手臂两张图，挂到原有状态机上；
   // 核心、探照灯、过热环与横扫预警仍由代码画，保证弱点与出招提示不被美术盖掉。
   const BOSS_ART = {
     resonatorBody: 'assets/boss-resonator-body.jpg',
     resonatorArm: 'assets/boss-resonator-arm.jpg',
+    ironchewBody: 'assets/boss-ironchew-body.jpg',
   };
   const bossArt = {};
 
@@ -7505,7 +7576,7 @@
       ctx.fillRect(W / 2 - lineW / 2, 208, lineW, 2);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.26', W / 2, 238);
+      ctx.fillText('灰盒可玩原型 v0.27', W / 2, 238);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('三年前，一支救援队在禁区失联；白塔封锁了整片区域。', W / 2, 288);
