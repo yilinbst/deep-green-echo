@@ -16,9 +16,9 @@ function winRun(api) {
   settle(api, 2.2);
 }
 
-test('三关数据都通过自检，各关有自己的几何与敌人', () => {
+test('全部关卡数据都通过自检，各关有自己的几何与敌人', () => {
   const api = loadGame();
-  assert.equal(api.levels.length, 3);
+  assert.ok(api.levels.length >= 4, '至少四关');
   for (const lv of api.levels) {
     assert.deepEqual(Array.from(api.validateLevel(lv)), [], lv.id + ' 数据不合法');
   }
@@ -47,45 +47,37 @@ test('loadLevel 切换关卡数据，并夹在合法范围', () => {
   assert.equal(api.bossArena.right, api.level.arena.right);
 
   api.loadLevel(99);
-  assert.equal(api.levelIndex, 2, '超出范围应夹到最后一关');
+  assert.equal(api.levelIndex, api.levels.length - 1, '超出范围应夹到最后一关');
   api.loadLevel(-3);
   assert.equal(api.levelIndex, 0);
 });
 
 test('通关后进入下一关，最后一关回标题', () => {
   const api = loadGame();
-  winRun(api);
-  assert.equal(api.state, 'win');
+  const last = api.levels.length - 1;
 
-  assert.equal(api.advanceLevel(), true);
-  assert.equal(api.levelIndex, 1);
-  assert.equal(api.state, 'play');
-  assert.equal(api.level.id, 'level-2');
+  for (let i = 0; i <= last; i += 1) {
+    const boss = setupBoss(api, { phase: 2 });
+    if (boss.arms) for (const arm of boss.arms) arm.dead = true;
+    boss.hp = 1;
+    api.bullets.push({
+      x: boss.x, y: boss.y - 128,
+      vx: 0, vy: 0, r: 4, life: 1, friendly: true, damage: 2, grav: 0, color: '#d8fff7',
+    });
+    api.updateBullets(STEP);
+    settle(api, 2.0);
+    assert.equal(api.state, 'win', '第 ' + (i + 1) + ' 关应结算');
 
-  // 第二关同样是 Boss 关，打完继续推进到第三关。
-  winRun(api);
-  assert.equal(api.state, 'win');
-  assert.equal(api.advanceLevel(), true);
-  assert.equal(api.levelIndex, 2);
-  assert.equal(api.level.id, 'level-3');
-  assert.equal(api.state, 'play');
-
-  // 第三关同样是 Boss 关：清掉多臂实验体后结算。
-  const thirdBoss = setupBoss(api);
-  assert.equal(thirdBoss.bossKind, 'multiarm');
-  for (const arm of thirdBoss.arms) arm.dead = true;
-  thirdBoss.hp = 1;
-  api.bullets.push({
-    x: thirdBoss.x, y: thirdBoss.y - 128,
-    vx: 0, vy: 0, r: 4, life: 1, friendly: true, damage: 2, grav: 0, color: '#d8fff7',
-  });
-  api.updateBullets(STEP);
-  settle(api, 2.0);
-  assert.equal(api.state, 'win');
-
-  assert.equal(api.advanceLevel(), false);
-  assert.equal(api.state, 'title');
-  assert.equal(api.levelIndex, 2, '最后一关不应越界');
+    if (i === last) {
+      assert.equal(api.advanceLevel(), false);
+      assert.equal(api.state, 'title');
+      assert.equal(api.levelIndex, last, '最后一关不应越界');
+    } else {
+      assert.equal(api.advanceLevel(), true);
+      assert.equal(api.levelIndex, i + 1);
+      assert.equal(api.state, 'play');
+    }
+  }
 });
 
 test('进度按关卡分别记录，并记住到达过的最高关', () => {

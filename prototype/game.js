@@ -1,4 +1,6 @@
-/* 深绿回声 · 灰盒原型 v0.12
+/* 深绿回声 · 灰盒原型 v0.13
+ * v0.13：第四关「白塔中枢」——办公楼与机房，扫描警报光幕、持盾安保（正面免疫大半伤害）、
+ *        狙击无人机（长预警 + 高速重弹）；Boss「门神」双机护卫轮流收起护盾，只有暴露的一侧吃满伤害。
  * v0.12：Build 跨关保留——改件、遗物、武器解锁与 MK 等级跟着关卡走，只在标题开局 / 重开时清空；
  *        新增穿钉磁轨（贯穿）与榴弹发射器（范围爆炸）两把武器，K 在已解锁武器间循环；
  *        武器等级上限提到 MK III，改件池按关卡解锁 II / III 级（回收弹仓 / 翻滚余能 / 险境直觉）。
@@ -141,8 +143,8 @@
       if (!supported(c.x, y)) errors.push('检查点 ' + i + ' 悬空（' + c.x + '）');
     });
     (level.enemies || []).forEach((e, i) => {
-      // 悬浮警戒球本来就飞在空中，不参与落地支撑检查。
-      if (e.type === 'drone') return;
+      // 悬浮警戒球与狙击无人机本来就飞在空中，不参与落地支撑检查。
+      if (e.type === 'drone' || e.type === 'sniperDrone') return;
       if (!supported(e.x, e.y)) errors.push('敌人 ' + i + ' 悬空（' + e.type + ' @' + e.x + '）');
     });
 
@@ -298,7 +300,66 @@
     arena: { cameraX: 3320, left: 4200, right: 4600 },
   };
 
+  // 第四关：公司办公楼与机房，扫描警报 + 人类安保 + 狙击无人机；Boss「门神」双机护卫。
+  const LEVEL_4 = {
+    id: 'level-4',
+    name: '第四关 · 白塔中枢',
+    width: 5000,
+    hint: '向右推进 · 抵达中枢控制室',
+    bossKind: 'gatekeeper',
+    bossName: '双机护卫「门神」',
+    spawn: { x: 160, y: GROUND_Y },
+    blocks: [
+      { x: 0, y: GROUND_Y, w: 5000, h: 70 },                    // 地面
+      { x: 620, y: 470, w: 200, h: 180 },                       // 办公隔断
+      { x: 1400, y: 520, w: 160, h: 130 },                      // 机房机柜
+      { x: 2100, y: 440, w: 260, h: 50 },                       // 玻璃幕墙横梁
+      { x: 2900, y: 560, w: 180, h: 90 },                       // 外部平台基座
+      { x: 3600, y: 430, w: 180, h: 220 },                      // 电梯井
+    ],
+    platforms: [
+      { x: 300, y: 520, w: 200, h: 18 },
+      { x: 900, y: 560, w: 160, h: 18 },
+      { x: 1650, y: 480, w: 220, h: 18 },
+      { x: 2400, y: 510, w: 180, h: 18, move: { axis: 'y', range: 90, speed: 45, phase: 0 } },
+      { x: 2700, y: 450, w: 160, h: 18 },
+      { x: 3300, y: 540, w: 200, h: 18, move: { axis: 'x', range: 120, speed: 60, phase: 0.4 } },
+      { x: 3900, y: 500, w: 180, h: 18 },
+    ],
+    enemies: [
+      { type: 'walker', x: 700, y: GROUND_Y, w: 70, h: 50, hp: 3, maxHp: 3 },
+      { type: 'shieldTrooper', x: 1000, y: GROUND_Y, w: 66, h: 58, hp: 6, maxHp: 6 },
+      { type: 'sniperDrone', x: 1300, y: 380, w: 58, h: 58, hp: 3, maxHp: 3, cd: 2.4, tele: 0 },
+      { type: 'turret', x: 1750, y: GROUND_Y, w: 54, h: 64, hp: 4, maxHp: 4, cd: 1.2, tele: 0, burstLeft: 0, burstCd: 0 },
+      { type: 'shieldTrooper', x: 1900, y: GROUND_Y, w: 66, h: 58, hp: 6, maxHp: 6 },
+      { type: 'spitter', x: 2150, y: 440, w: 64, h: 76, hp: 4, maxHp: 4, cd: 1.6, tele: 0 },
+      { type: 'sniperDrone', x: 2500, y: 360, w: 58, h: 58, hp: 3, maxHp: 3, cd: 2.6, tele: 0 },
+      { type: 'researcher', x: 2820, y: GROUND_Y, w: 62, h: 88, hp: 5, maxHp: 5, cd: 1.2, tele: 0 },
+      { type: 'turret', elite: true, x: 3100, y: GROUND_Y, w: 54, h: 64, hp: 8, maxHp: 8, cd: 1.0, tele: 0, burstLeft: 0, burstCd: 0 },
+      { type: 'shieldTrooper', x: 3450, y: GROUND_Y, w: 66, h: 58, hp: 6, maxHp: 6 },
+      { type: 'sniperDrone', x: 3650, y: 330, w: 58, h: 58, hp: 3, maxHp: 3, cd: 2.4, tele: 0 },
+      { type: 'walker', x: 3720, y: GROUND_Y, w: 70, h: 50, hp: 3, maxHp: 3 },
+    ],
+    pickups: [
+      { x: 1250, y: GROUND_Y, type: 'ammo' },
+      { x: 2300, y: GROUND_Y, type: 'health' },
+      { x: 3250, y: GROUND_Y, type: 'cache' },
+      { x: 3760, y: GROUND_Y, type: 'health' },
+    ],
+    checkpoints: [
+      { x: 1800 },
+      { x: 3560 },
+    ],
+    // 扫描警报：竖直扫描光幕，比实验室的激光更快。
+    lasers: [
+      { x: 1600, y1: 430, y2: GROUND_Y, period: 2.8, onTime: 1.1, phase: 0.2 },
+      { x: 3350, y1: 430, y2: GROUND_Y, period: 3.0, onTime: 1.0, phase: 0.6 },
+    ],
+    arena: { cameraX: 3720, left: 3800, right: 4960 },
+  };
+
   LEVELS.push(LEVEL_3);
+  LEVELS.push(LEVEL_4);
   let levelIndex = 0;
 
   function currentLevel() {
@@ -1010,6 +1071,12 @@
           { hp: 14, maxHp: 14, dead: false, side: 1 },
         ],
       });
+    } else if (kind === 'gatekeeper') {
+      // 门神：两台护卫机轮流收起护盾，只有暴露的一侧吃满伤害。
+      boss = Object.assign(base, {
+        w: 220, h: 250, hp: 110, maxHp: 110, actionT: 1.7,
+        exposedSide: -1, chargeDir: -1, charging: 0,
+      });
     } else {
       boss = Object.assign(base, {
         w: 170, h: 230, hp: 100, maxHp: 100, actionT: 1.4,
@@ -1051,6 +1118,10 @@
     }
     if (e.bossKind === 'multiarm') {
       startMultiarmAttack(e);
+      return;
+    }
+    if (e.bossKind === 'gatekeeper') {
+      startGatekeeperAttack(e);
       return;
     }
     const patterns = e.phase === 1
@@ -1215,6 +1286,11 @@
 
     if (e.bossKind === 'multiarm') {
       multiarmUpdate(e, dt);
+      return;
+    }
+
+    if (e.bossKind === 'gatekeeper') {
+      gatekeeperUpdate(e, dt);
       return;
     }
 
@@ -1404,8 +1480,110 @@
     if (e.actionT <= 0) startBossAttack(e);
   }
 
-  function updateBeams(dt) {
-    for (const b of beams) {
+  // ---------- 第四关 Boss：双机护卫「门神」 ----------
+  function startGatekeeperAttack(e) {
+    const patterns = e.phase === 1
+      ? ['scan', 'volley', 'charge']
+      : ['scan', 'volley', 'charge', 'volley'];
+    e.attack = patterns[e.patternIndex % patterns.length];
+    e.patternIndex += 1;
+
+    // 每出一招就换一次护盾：上一招暴露的一侧会立刻合上。
+    e.exposedSide = e.exposedSide === 1 ? -1 : 1;
+
+    e.action = 'tele';
+    const quick = e.phase === 2 ? 0.7 : 0.95;
+    e.actionT = e.attack === 'charge' ? quick : quick + 0.1;
+
+    if (e.attack === 'scan') {
+      e.scanX = clamp(player.x, bossArena.left + 60, bossArena.right - 60);
+      sfx('warnHigh');
+    } else if (e.attack === 'volley') {
+      sfx('enemyWarn');
+    } else {
+      e.chargeDir = sign(player.x - e.x) || -1;
+      sfx('warnDrill');
+    }
+  }
+
+  function gatekeeperVolley(e) {
+    const aimY = e.y - 150;
+    const base = Math.atan2((player.y - player.h * 0.5) - aimY, player.x - e.x);
+    const count = e.phase === 2 ? 5 : 3;
+    for (let i = 0; i < count; i += 1) {
+      const a = base + (i - (count - 1) / 2) * 0.13;
+      bullets.push({
+        x: e.x + Math.cos(a) * 70, y: aimY + Math.sin(a) * 70,
+        vx: Math.cos(a) * 640, vy: Math.sin(a) * 640,
+        r: 6, life: 2.4, friendly: false, damage: 1, grav: 0, color: '#ffc8b8',
+      });
+    }
+    burst(e.x, aimY, '#ffc8b8', 8, 140);
+  }
+
+  function endGatekeeperCharge(e, reason) {
+    e.charging = 0;
+    e.action = 'recover';
+    e.actionT = 0.5;
+    e.vulnerable = 1.4;
+    shake = Math.max(shake, 9);
+    if (reason === 'wall') showToast('护卫机撞上护栏 · 护盾过载');
+  }
+
+  function gatekeeperUpdate(e, dt) {
+    if (e.charging > 0) {
+      e.charging -= dt;
+      e.x += e.chargeDir * (e.phase === 2 ? 620 : 500) * dt;
+      const minX = bossArena.left + 140;
+      const maxX = bossArena.right - 140;
+      if (e.x <= minX || e.x >= maxX) {
+        e.x = clamp(e.x, minX, maxX);
+        endGatekeeperCharge(e, 'wall');
+        return;
+      }
+      if (overlapBox(ebox(e), pbox())) {
+        hurtPlayer(2);
+        endGatekeeperCharge(e, 'hit');
+        return;
+      }
+      if (e.charging <= 0) endGatekeeperCharge(e, 'timeout');
+      return;
+    }
+
+    if (overlapBox(ebox(e), pbox())) hurtPlayer(1);
+
+    if (e.action === 'tele' || e.action === 'recover') {
+      e.actionT -= dt;
+      if (e.actionT > 0) return;
+      if (e.action === 'tele') {
+        if (e.attack === 'scan') {
+          hazards.push({
+            kind: 'scanColumn', x: e.scanX, y1: 300, y2: GROUND_Y,
+            life: 0.32, max: 0.32, damage: 2,
+          });
+          burst(e.scanX, GROUND_Y - 20, '#9ad8ff', 18, 220);
+          shake = Math.max(shake, 8);
+        } else if (e.attack === 'volley') {
+          gatekeeperVolley(e);
+        } else {
+          e.charging = 0.9;
+          sfx('drill');
+        }
+        e.action = 'recover';
+        e.actionT = e.phase === 2 ? 0.5 : 0.7;
+        e.vulnerable = 1.4;
+      } else {
+        e.action = 'idle';
+        e.actionT = e.phase === 2 ? 0.7 : 0.9;
+      }
+      return;
+    }
+
+    e.actionT -= dt;
+    if (e.actionT <= 0) startBossAttack(e);
+  }
+
+  function updateBeams(dt) {    for (const b of beams) {
       b.life -= dt;
       if (b.life <= 0 || b.hit) continue;
       const rect = { x: b.x1, y: b.y - 9, w: b.x2 - b.x1, h: 18 };
@@ -1454,6 +1632,11 @@
         if (!h.hit && h.life > 0 && overlapBox({ x: h.x, y: GROUND_Y - 220, w: h.w, h: 220 }, pbox())) {
           h.hit = true;
           hurtPlayer(h.damage || 2);
+        }
+      } else if (h.kind === 'scanColumn') {
+        if (!h.hit && h.life > 0 && overlapBox({ x: h.x - 20, y: h.y1, w: 40, h: h.y2 - h.y1 }, pbox())) {
+          h.hit = true;
+          hurtPlayer(h.damage || 1);
         }
       } else if (h.kind === 'acidMark' && h.life <= 0) {
         burst(h.x, GROUND_Y - 4, '#b7e34a', 8, 100);
@@ -1843,6 +2026,7 @@
     rail() { noise(0.12, { gain: 0.2, filter: 4200, q: 3 }); tone(1250, 0.14, { type: 'triangle', gain: 0.12, to: 480 }); },
     grenade() { noise(0.1, { gain: 0.14, filter: 700, q: 1 }); tone(150, 0.1, { type: 'square', gain: 0.09, to: 110 }); },
     explode() { noise(0.42, { gain: 0.3, filter: 260, q: 0.6 }); tone(46, 0.4, { type: 'sine', gain: 0.26, to: 28 }); },
+    snipe() { tone(1500, 0.16, { type: 'sawtooth', gain: 0.14, to: 240 }); noise(0.1, { gain: 0.1, filter: 4200, q: 2.6 }); },
     weaponGet() { [523, 784, 1046].forEach((f, i) => tone(f, 0.16, { type: 'triangle', gain: 0.1, delay: i * 0.07 })); },
   };
 
@@ -2089,6 +2273,34 @@
       if (overlapBox(box, pbox())) hurtPlayer(1);
     }
 
+    if (e.type === 'shieldTrooper') {
+      // 公司安保：正面举盾顶上来，逼玩家绕后或换角度射击。
+      e.shieldFace = sign(dx) || 1;
+      if (dist < 620 && los(e.x, e.y - e.h / 2, player.x, player.y - player.h / 2)) {
+        e.x += e.shieldFace * 54 * dt;
+      }
+      if (overlapBox(box, pbox())) hurtPlayer(1);
+    }
+
+    if (e.type === 'sniperDrone') {
+      // 狙击无人机：拉开距离悬停，长预警后打一条高速弹道。
+      e.bobT = (e.bobT || 0) + dt;
+      if (e.baseY === undefined) e.baseY = e.y;
+      e.y = lerp(e.y, e.baseY + Math.sin(e.bobT * 1.3) * 16, Math.min(1, dt * 2));
+      const away = dx > 0 ? -1 : 1;
+      e.x = lerp(e.x, clamp(player.x + away * 470, 60, levelWidth() - 60), Math.min(1, dt * 0.8));
+      e.cd -= dt;
+      if (e.tele > 0) {
+        e.tele -= dt;
+        if (e.tele <= 0) sniperShot(e);
+      } else if (e.cd <= 0 && dist < 1100 && los(e.x, e.y, player.x, player.y - player.h * 0.5)) {
+        e.tele = 1.1;
+        e.cd = 2.6;
+        sfx('enemyWarn');
+      }
+      if (overlapBox(box, pbox())) hurtPlayer(1);
+    }
+
     if (e.type === 'drone') {
       // 悬浮警戒球：缓慢贴向玩家高度，在中距离点射。
       e.bobT = (e.bobT || 0) + dt;
@@ -2154,8 +2366,21 @@
     burst(e.x + dir * 26, e.y - e.h * 0.62, '#ff7a5c', 4, 80);
   }
 
-  function droneShot(e) {
+  // 狙击无人机：高速直线弹，命中扣 2 格，靠预警和位移躲。
+  function sniperShot(e) {
     const tx = player.x;
+    const ty = player.y - player.h * 0.5;
+    const d = Math.max(1, Math.hypot(tx - e.x, ty - e.y));
+    bullets.push({
+      x: e.x, y: e.y,
+      vx: ((tx - e.x) / d) * 1700, vy: ((ty - e.y) / d) * 1700,
+      r: 5, life: 2, friendly: false, damage: 2, grav: 0, color: '#ff9a6a',
+    });
+    burst(e.x, e.y, '#ff9a6a', 6, 130);
+    sfx('snipe');
+  }
+
+  function droneShot(e) {    const tx = player.x;
     const ty = player.y - player.h * 0.5;
     const d = Math.max(1, Math.hypot(tx - e.x, ty - e.y));
     bullets.push({
@@ -2639,9 +2864,23 @@
 
           if (pointInRect(b.x, b.y, ebox(e))) {
             let dmg = b.damage;
+            if (e.type === 'shieldTrooper') {
+              // 盾牌永远朝向玩家：正面来弹只掉 1 点，绕后或高处射击吃满伤害。
+              const fromFront = b.vx * (e.shieldFace || 1) < 0;
+              const fromAbove = b.y < e.y - e.h + 20;
+              if (fromFront && !fromAbove) dmg = 1;
+            }
             if (e.type === 'boss') {
               if (e.bossKind === 'multiarm' && armsAlive(e)) {
                 dmg = Math.max(1, Math.round(dmg * 0.25));
+              } else if (e.bossKind === 'gatekeeper') {
+                // 只有收起护盾的一侧吃满伤害，另一侧被装甲挡掉大半。
+                const hitSide = b.x < e.x ? -1 : 1;
+                if (hitSide !== e.exposedSide) {
+                  dmg = Math.max(1, Math.round(dmg * 0.25));
+                } else {
+                  dmg = e.vulnerable > 0 ? dmg + 2 : Math.max(dmg, 2);
+                }
               } else {
                 // 子弹先撞到外壳，按命中高度判断是否打中胸口核心。
                 const coreY = bossCoreY(e);
@@ -3062,6 +3301,16 @@
         }
         ctx.stroke();
         ctx.restore();
+      } else if (h.kind === 'scanColumn') {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, Math.min(1, h.life / h.max)) * 0.85;
+        const beam = ctx.createLinearGradient(h.x - 20, 0, h.x + 20, 0);
+        beam.addColorStop(0, 'rgba(154,216,255,0)');
+        beam.addColorStop(0.5, '#d8f2ff');
+        beam.addColorStop(1, 'rgba(154,216,255,0)');
+        ctx.fillStyle = beam;
+        ctx.fillRect(h.x - 20, h.y1, 40, h.y2 - h.y1);
+        ctx.restore();
       } else if (h.kind === 'rock') {
         ctx.save();
         // 落点阴影：越接近地面越实。
@@ -3274,6 +3523,96 @@
         ctx.fillText('重砸', e.slamX, GROUND_Y - 232);
       }
     }
+  }
+
+  // 门神：两台护卫机一左一右，只有收起护盾的一侧会亮起核心。
+  function drawGatekeeper(e) {
+    const x = e.x;
+    const y = e.y;
+    const phase2 = e.phase === 2;
+    const bodyFill = e.flash > 0 ? '#fff6dc' : '#9aa7b0';
+
+    // 轨道底座与中央核心柱
+    ctx.fillStyle = '#3f4a52';
+    rr(x - 118, y - 34, 236, 34, 8);
+    ctx.fill();
+    ctx.fillStyle = '#57646d';
+    rr(x - 26, y - 210, 52, 176, 10);
+    ctx.fill();
+
+    for (const side of [-1, 1]) {
+      const px = x + side * 78;
+      const open = e.exposedSide === side;
+
+      ctx.fillStyle = open ? (phase2 ? '#ffe0d0' : '#dfe9f2') : bodyFill;
+      rr(px - 44, y - 220, 88, 186, 14);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(40,54,62,.55)';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      // 护盾板：收起时滑到机体下缘，开启时整块盖住机体。
+      const plateY = open ? y - 92 : y - 216;
+      ctx.fillStyle = open ? '#7fb6d8' : '#c9d2c6';
+      rr(px - 50, plateY, 100, open ? 44 : 176, 8);
+      ctx.fill();
+      ctx.strokeStyle = '#6d7a82';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      if (open) {
+        const pulse = 1 + Math.sin(elapsed * 6) * 0.12;
+        const cy = y - 150;
+        const glow = ctx.createRadialGradient(px, cy, 4, px, cy, 46);
+        glow.addColorStop(0, 'rgba(255,154,106,.5)');
+        glow.addColorStop(1, 'rgba(255,154,106,0)');
+        ctx.fillStyle = glow;
+        ctx.fillRect(px - 46, cy - 46, 92, 92);
+        ctx.fillStyle = '#ff9a6a';
+        ctx.beginPath();
+        ctx.arc(px, cy, 16 * pulse, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#ffe0d0';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = '#6d7a82';
+        ctx.beginPath();
+        ctx.arc(px, y - 150, 12, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // 招式预警
+    if (e.action === 'tele') {
+      ctx.textAlign = 'center';
+      if (e.attack === 'scan') {
+        ctx.save();
+        ctx.globalAlpha = 0.35 + Math.sin(elapsed * 18) * 0.2;
+        ctx.fillStyle = '#9ad8ff';
+        ctx.fillRect(e.scanX - 20, 300, 40, GROUND_Y - 300);
+        ctx.restore();
+        ctx.fillStyle = '#d8f2ff';
+        ctx.font = '600 13px "PingFang SC", sans-serif';
+        ctx.fillText('扫描射线 · 横向拉开', e.scanX, 292);
+      } else if (e.attack === 'charge') {
+        const startX = e.chargeDir < 0 ? x - 620 : x;
+        ctx.save();
+        ctx.globalAlpha = 0.28 + Math.sin(elapsed * 16) * 0.15;
+        ctx.fillStyle = '#ff9a6a';
+        ctx.fillRect(startX, GROUND_Y - 250, 620, 250);
+        ctx.restore();
+        ctx.fillStyle = '#ffd9c0';
+        ctx.font = '600 13px "PingFang SC", sans-serif';
+        ctx.fillText('冲撞 · 跳过或翻滚', x + e.chargeDir * 300, GROUND_Y - 262);
+      }
+    }
+
+    // 暴露侧提示
+    ctx.fillStyle = '#ffd9c0';
+    ctx.font = '600 12px "PingFang SC", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(e.exposedSide < 0 ? '◀ 左侧护盾收起' : '右侧护盾收起 ▶', x, y - 246);
   }
 
   // 铁啮：矮宽履带车 + 可旋转钻头，弱点在车体中央的动力核心。
@@ -3501,6 +3840,69 @@
       ctx.fill();
     }
 
+    if (e.type === 'shieldTrooper') {
+      const face = e.shieldFace || 1;
+      const step = Math.sin(elapsed * 8 + e.x) * 2;
+      // 身体
+      ctx.fillStyle = e.flash > 0 ? '#fff6dc' : '#6f7d86';
+      rr(x - 22, y - e.h + step, 44, e.h - 6, 8);
+      ctx.fill();
+      // 头盔与面罩
+      ctx.fillStyle = '#39454d';
+      rr(x - 16, y - e.h - 6 + step, 32, 22, 6);
+      ctx.fill();
+      ctx.fillStyle = '#ffc8b8';
+      ctx.fillRect(x - 10 + face * 4, y - e.h + 2 + step, 10, 4);
+      // 盾牌：始终挡在面向玩家的一侧
+      ctx.fillStyle = e.flash > 0 ? '#fff6dc' : '#c9d2c6';
+      rr(face > 0 ? x + 12 : x - 34, y - e.h + 4, 22, e.h - 2, 5);
+      ctx.fill();
+      ctx.strokeStyle = '#8c9488';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      if (e.tele > 0) {
+        ctx.strokeStyle = 'rgba(255,122,92,.7)';
+        ctx.beginPath();
+        ctx.arc(x, y - e.h / 2, 40, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+
+    if (e.type === 'sniperDrone') {
+      const hover = Math.sin(elapsed * 3 + e.x) * 4;
+      const cy = y + hover;
+      // 蓄力线：预警时直接画出弹道方向
+      if (e.tele > 0) {
+        const a = Math.atan2((player.y - player.h * 0.5) - cy, player.x - x);
+        ctx.save();
+        ctx.globalAlpha = 0.35 + Math.sin(elapsed * 20) * 0.2;
+        ctx.strokeStyle = '#ff9a6a';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(x, cy);
+        ctx.lineTo(x + Math.cos(a) * 1200, cy + Math.sin(a) * 1200);
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.fillStyle = e.flash > 0 ? '#fff6dc' : '#8f9aa2';
+      ctx.beginPath();
+      ctx.moveTo(x - 24, cy - 18);
+      ctx.lineTo(x + 24, cy - 18);
+      ctx.lineTo(x + 14, cy + 16);
+      ctx.lineTo(x - 14, cy + 16);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = e.tele > 0 ? '#ff7a5c' : '#ffc8b8';
+      ctx.beginPath();
+      ctx.arc(x + sign(player.x - x) * 8, cy - 2, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(154,216,255,.5)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(x, cy - 20, 22, 6, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
     if (e.type === 'spitter') {
       ctx.fillStyle = e.flash > 0 ? '#fff6dc' : '#c9c2ad';
       ctx.beginPath();
@@ -3566,6 +3968,8 @@
       drawIronchew(e);
     } else if (e.type === 'boss' && e.bossKind === 'multiarm') {
       drawMultiarm(e);
+    } else if (e.type === 'boss' && e.bossKind === 'gatekeeper') {
+      drawGatekeeper(e);
     } else if (e.type === 'boss') {
       const phase2 = e.phase === 2;
       const bodyFlash = e.flash > 0 ? '#fff6dc' : '#8b958a';
@@ -4091,7 +4495,7 @@
       ctx.fillText('深绿回声', W / 2, 250);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.12', W / 2, 292);
+      ctx.fillText('灰盒可玩原型 v0.13', W / 2, 292);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('三关段落：跑图、检查点、改件三选一、两阶段 Boss', W / 2, 348);
