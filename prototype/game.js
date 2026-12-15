@@ -1,4 +1,6 @@
-/* 深绿回声 · 灰盒原型 v0.15
+/* 深绿回声 · 灰盒原型 v0.16
+ * v0.16：战役收尾——标题页剧情引子 + 六关开场无线电简报（非阻塞）、标题页关卡选择（已解锁才能进）、
+ *        程序化背景音乐（Boss 战换音阶，可单独关闭）、横屏手机适配与安全区，每关一套主题配色 + 暗角。
  * v0.15：第六关「最后的救援」与结局——信号塔 / 生态核心 / 坍塌通道，复用全部既有机制；
  *        最终 Boss「回声领队」三阶段（66% / 33% 血线）冲锋、横扫、齐射、地面尖刺；
  *        击破后进入结局页「循环已关闭」，点击或 Enter 回标题。
@@ -664,12 +666,14 @@
   const VOLUME_GAIN = 0.5;
   const SHAKE_LEVELS = [0, 0.5, 1];
   const HARDCORE_LIVES = 3;
-  let settings = { volume: 4, shake: 1, flash: true, touchLayout: 'right', difficulty: 'normal' };
+  let settings = { volume: 4, shake: 1, flash: true, touchLayout: 'right', difficulty: 'normal', music: true };
   let lives = HARDCORE_LIVES;
   let screenFlash = 0;
   let pauseIndex = 0;
   let settingsIndex = 0;
   let settingsReturn = 'title';
+  // 标题页关卡选择：默认停在当前解锁的最高关。
+  let selectedLevel = 0;
 
   const PAUSE_ITEMS = [
     { id: 'resume', label: '继续' },
@@ -685,6 +689,7 @@
     { id: 'flash', label: '受击闪白' },
     { id: 'touchLayout', label: '触屏布局' },
     { id: 'difficulty', label: '难度' },
+    { id: 'music', label: '背景音乐' },
     { id: 'back', label: '返回' },
   ];
 
@@ -731,6 +736,7 @@
         flash: settings.flash,
         touchLayout: settings.touchLayout,
         difficulty: settings.difficulty,
+        music: settings.music,
       },
       muted: muted,
       progress: {
@@ -778,6 +784,7 @@
     settings.shake = SHAKE_LEVELS.indexOf(s.shake) >= 0 ? s.shake : settings.shake;
     settings.flash = typeof s.flash === 'boolean' ? s.flash : settings.flash;
     settings.touchLayout = s.touchLayout === 'left' || s.touchLayout === 'right' ? s.touchLayout : settings.touchLayout;
+    settings.music = typeof s.music === 'boolean' ? s.music : settings.music;
     settings.difficulty = s.difficulty === 'hardcore' ? 'hardcore' : s.difficulty === 'normal' ? 'normal' : settings.difficulty;
     muted = typeof data.muted === 'boolean' ? data.muted : false;
 
@@ -952,9 +959,70 @@
     if (id === 'mute') return muted ? '静音' : '开启';
     if (id === 'shake') return settings.shake === 0 ? '关' : settings.shake === 0.5 ? '半' : '全';
     if (id === 'flash') return settings.flash ? '开' : '关';
+    if (id === 'music') return settings.music ? '开' : '关';
     if (id === 'touchLayout') return settings.touchLayout === 'right' ? '右手' : '左手';
     if (id === 'difficulty') return isHardcore() ? '硬核 · 一击倒地 / ' + HARDCORE_LIVES + ' 命' : '普通';
     return '';
+  }
+
+  // ---------- 剧情简报 ----------
+  // 每关开场的无线电简报，只做非阻塞的短暂叠层，不打断操作。
+  const STORY = [
+    {
+      title: '第一关 · 苔原回收站',
+      lines: ['白塔三年前封锁了这片禁区。', '救援队的最后一次信号出现在回收站。', '先找到回声接收机，再往里走。'],
+    },
+    {
+      title: '第二关 · 积水运输线',
+      lines: ['运输线的中继站还在发射求救信号。', '记录显示白塔在事故后继续运送培养舱。', '把频率调到中继站，听听那边剩下什么。'],
+    },
+    {
+      title: '第三关 · 无声研究所',
+      lines: ['研究所的样本编号和你队伍的一致。', '有人在用救援队的生物样本培养实验体。', '收容舱里那个多臂的东西，胸牌还在。'],
+    },
+    {
+      title: '第四关 · 白塔中枢',
+      lines: ['中枢确认信号是诱饵。', '白塔要的不是幸存者，是能控制生态网络的接口。', '门神守着控制室，把它拆掉。'],
+    },
+    {
+      title: '第五关 · 下沉穹顶',
+      lines: ['穹顶下面是孵化场。', '你听见领队的声音在读三年前的通讯记录。', '那不是他，那是网络在复制记忆。'],
+    },
+    {
+      title: '第六关 · 最后的救援',
+      lines: ['信号塔在发射领队的通讯口吻，一遍又一遍。', '「先救人，再完成任务。」', '去塔顶关掉循环。'],
+    },
+  ];
+
+  let briefingT = 0;
+  let briefingIndex = 0;
+
+  function showBriefing(index) {
+    briefingIndex = clamp(index, 0, STORY.length - 1);
+    briefingT = 3.8;
+  }
+
+  // ---------- 程序化背景音乐 ----------
+  // 一个很轻的低音循环：不引入音频素材，按是否 Boss 战切换音阶与速度。
+  const MUSIC_SCALE = [98, 110, 130.81, 146.83, 164.81, 196];
+  const MUSIC_BOSS = [110, 130.81, 155.56, 174.61, 207.65];
+  let musicT = 0;
+  let musicStep = 0;
+
+  function musicUpdate(dt) {
+    if (!settings.music || muted || !audioCtx) return false;
+    if (state === 'pause' || state === 'settings') return false;
+    const bossMood = state === 'play' && bossArena.active && !bossArena.cleared;
+    musicT -= dt;
+    if (musicT > 0) return false;
+    musicT = bossMood ? 0.4 : 0.62;
+    const scale = bossMood ? MUSIC_BOSS : MUSIC_SCALE;
+    const root = scale[musicStep % scale.length];
+    tone(root, 0.6, { type: 'sine', gain: 0.05 });
+    tone(root * 2, 0.26, { type: 'triangle', gain: 0.022 });
+    if (musicStep % 4 === 3) tone(root * 1.5, 0.7, { type: 'sine', gain: 0.02 });
+    musicStep += 1;
+    return true;
   }
 
   function isHardcore() {
@@ -1026,6 +1094,12 @@
       settings.shake = SHAKE_LEVELS[(at + dir + SHAKE_LEVELS.length) % SHAKE_LEVELS.length];
     } else if (item.id === 'flash') {
       settings.flash = !settings.flash;
+    } else if (item.id === 'music') {
+      settings.music = !settings.music;
+      if (settings.music) {
+        musicT = 0;
+        musicStep = 0;
+      }
     } else if (item.id === 'touchLayout') {
       settings.touchLayout = settings.touchLayout === 'right' ? 'left' : 'right';
       layoutTouch();
@@ -1171,6 +1245,7 @@
     }
     state = 'play';
     applyStance('stand');
+    if (!options.quiet) showBriefing(levelIndex);
   }
 
   function makeEnemies() {
@@ -2987,6 +3062,8 @@
     shake = Math.max(0, shake - dt * 45);
     screenFlash = Math.max(0, screenFlash - dt * 1.6);
     platformShake = Math.max(0, platformShake - dt);
+    briefingT = Math.max(0, briefingT - dt);
+    musicUpdate(dt);
 
     if (state === 'win') return;
     if (state === 'dead') {
@@ -3549,24 +3626,39 @@
     ctx.closePath();
   }
 
+  // 每关一套配色：灰盒阶段只做氛围区分，不替换图形结构。
+  const THEMES = {
+    'level-1': { top: '#101b17', mid: '#182720', bottom: '#0d1411', glow: 'rgba(120,190,170,.18)', far: '#16231d', near: '#1b2a23', ground: '#2b3a31', edge: '#6f8d78', win: 'rgba(87,208,195,.10)' },
+    'level-2': { top: '#0e1518', mid: '#16232a', bottom: '#0a1013', glow: 'rgba(120,170,200,.16)', far: '#13202a', near: '#182832', ground: '#28343a', edge: '#5f7a84', win: 'rgba(120,170,200,.10)' },
+    'level-3': { top: '#131a1c', mid: '#1d262a', bottom: '#0f1416', glow: 'rgba(200,235,245,.2)', far: '#1a2429', near: '#22303a', ground: '#2c3a40', edge: '#8fb4bd', win: 'rgba(200,235,245,.12)' },
+    'level-4': { top: '#0f151d', mid: '#182231', bottom: '#0a0f16', glow: 'rgba(140,190,235,.2)', far: '#16202d', near: '#1d2a3a', ground: '#2a3542', edge: '#7fa0c0', win: 'rgba(140,190,235,.12)' },
+    'level-5': { top: '#0c1614', mid: '#15231e', bottom: '#080f0d', glow: 'rgba(169,238,227,.16)', far: '#122019', near: '#182a22', ground: '#22332a', edge: '#7fae3c', win: 'rgba(183,227,74,.10)' },
+    'level-6': { top: '#0a1210', mid: '#122019', bottom: '#060b09', glow: 'rgba(230,255,240,.22)', far: '#101c16', near: '#16261d', ground: '#22332a', edge: '#9fd8b0', win: 'rgba(230,255,240,.12)' },
+  };
+
+  function currentTheme() {
+    return THEMES[currentLevel().id] || THEMES['level-1'];
+  }
+
   function drawBackground() {
+    const th = currentTheme();
     const g = ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, '#101b17');
-    g.addColorStop(0.55, '#182720');
-    g.addColorStop(1, '#0d1411');
+    g.addColorStop(0, th.top);
+    g.addColorStop(0.55, th.mid);
+    g.addColorStop(1, th.bottom);
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
 
     // 远处天光
     const gl = ctx.createRadialGradient(W * 0.68, H * 0.18, 20, W * 0.68, H * 0.18, 420);
-    gl.addColorStop(0, 'rgba(120,190,170,.18)');
+    gl.addColorStop(0, th.glow);
     gl.addColorStop(1, 'rgba(120,190,170,0)');
     ctx.fillStyle = gl;
     ctx.fillRect(0, 0, W, H);
 
     // 远山
     const off1 = -(camera.x * 0.12) % 900;
-    ctx.fillStyle = '#16231d';
+    ctx.fillStyle = th.far;
     for (let i = -1; i < 4; i++) {
       const bx = off1 + i * 900;
       ctx.beginPath();
@@ -3587,11 +3679,11 @@
     const off2 = -(camera.x * 0.32) % 760;
     for (let i = -1; i < 4; i++) {
       const bx = off2 + i * 760;
-      ctx.fillStyle = '#1b2a23';
+      ctx.fillStyle = th.near;
       ctx.fillRect(bx + 60, 380, 120, 270);
       ctx.fillRect(bx + 220, 440, 90, 210);
       ctx.fillRect(bx + 360, 340, 150, 310);
-      ctx.fillStyle = 'rgba(87,208,195,.10)';
+      ctx.fillStyle = th.win;
       ctx.fillRect(bx + 90, 420, 12, 26);
       ctx.fillRect(bx + 140, 470, 12, 26);
       ctx.fillRect(bx + 390, 390, 14, 30);
@@ -5177,6 +5269,17 @@
   }
 
   // ---------- HUD ----------
+  // 暗角：压住屏幕四角，让主体更集中；低血量时更重。
+  function drawVignette() {
+    if (state === 'title') return;
+    const strength = 0.5 + (player ? (1 - player.hp / Math.max(1, player.maxHp)) * 0.3 : 0);
+    const grad = ctx.createRadialGradient(W / 2, H / 2, H * 0.34, W / 2, H / 2, H * 0.86);
+    grad.addColorStop(0, 'rgba(0,0,0,0)');
+    grad.addColorStop(1, 'rgba(0,0,0,' + strength.toFixed(2) + ')');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+  }
+
   function drawHUD() {
     // 生命
     ctx.textAlign = 'left';
@@ -5471,7 +5574,43 @@
     }
   }
 
+  // 开场的无线电简报：左下角浮层，读不读都不影响操作。
+  function drawBriefing() {
+    const s = STORY[briefingIndex] || STORY[0];
+    const alpha = clamp(briefingT / 0.5, 0, 1);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    const boxX = 64;
+    const boxY = H - 232;
+    const boxW = 560;
+    const boxH = 176;
+    ctx.fillStyle = 'rgba(8,16,13,.82)';
+    rr(boxX, boxY, boxW, boxH, 10);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(87,208,195,.45)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#57d0c3';
+    ctx.font = '600 12px "PingFang SC", sans-serif';
+    ctx.fillText('无线电 · 简报', boxX + 22, boxY + 26);
+    ctx.fillStyle = '#e9e5d9';
+    ctx.font = '700 18px "PingFang SC", sans-serif';
+    ctx.fillText(s.title, boxX + 22, boxY + 54);
+    ctx.fillStyle = '#cfd8ce';
+    ctx.font = '14px "PingFang SC", sans-serif';
+    s.lines.forEach((line, i) => {
+      ctx.fillText(line, boxX + 22, boxY + 86 + i * 24);
+    });
+    ctx.restore();
+  }
+
   function drawOverlay() {
+    if (state === 'play' && briefingT > 0) {
+      drawBriefing();
+      return;
+    }
+
     if (state === 'reward' && rewardPanel) {
       drawRewardPanel();
       return;
@@ -5483,34 +5622,61 @@
       ctx.textAlign = 'center';
       ctx.fillStyle = '#e9e5d9';
       ctx.font = '700 54px "PingFang SC", sans-serif';
-      ctx.fillText('深绿回声', W / 2, 250);
+      ctx.fillText('深绿回声', W / 2, 196);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.15', W / 2, 292);
+      ctx.fillText('灰盒可玩原型 v0.16', W / 2, 238);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
-      ctx.fillText('三关段落：跑图、检查点、改件三选一、两阶段 Boss', W / 2, 348);
+      ctx.fillText('三年前，一支救援队在禁区失联；白塔封锁了整片区域。', W / 2, 288);
+      ctx.fillText('你带着回声接收器进去，六关之后才能关掉那段循环。', W / 2, 314);
       if (hasSaveRecord()) {
         ctx.fillStyle = '#a9eee3';
         ctx.font = '600 14px "PingFang SC", sans-serif';
-        ctx.fillText(saveSummary(), W / 2, 382);
+        ctx.fillText(saveSummary(), W / 2, 352);
       }
       ctx.fillStyle = '#cfd8ce';
       ctx.font = '14px "PingFang SC", sans-serif';
-      ctx.fillText('键盘：A/D 移动　Space 跳　Shift 翻滚　S 蹲/卧　J 射击　K 切枪　M 静音', W / 2, 410);
-      ctx.fillText('触屏：左摇杆移动，右下按钮操作；默认辅助锁定 + 手动射击', W / 2, 438);
+      ctx.fillText('键盘：A/D 移动　Space 跳　Shift 翻滚　S 蹲/卧　J 射击　K 切枪　M 静音', W / 2, 390);
+      ctx.fillText('俯视关用 W/A/S/D 八方向移动；触屏左摇杆 + 右下按钮', W / 2, 414);
+
+      // 关卡选择
+      ctx.fillStyle = 'rgba(159,170,159,.75)';
+      ctx.font = '600 13px "PingFang SC", sans-serif';
+      ctx.fillText('选择关卡（← → 切换 · Enter 开始）', W / 2, 440);
+      const unlocked = unlockedLevels();
+      for (let i = 0; i < LEVELS.length; i += 1) {
+        const r = levelPillRect(i);
+        const on = i === selectedLevel;
+        const open = i < unlocked;
+        ctx.fillStyle = on ? 'rgba(87,208,195,.18)' : 'rgba(20,28,24,.7)';
+        rr(r.x, r.y, r.w, r.h, 8);
+        ctx.fill();
+        ctx.strokeStyle = on ? '#a9eee3' : open ? 'rgba(159,170,159,.5)' : 'rgba(159,170,159,.2)';
+        ctx.lineWidth = on ? 2 : 1;
+        ctx.stroke();
+        ctx.fillStyle = open ? (on ? '#a9eee3' : '#cfd8ce') : 'rgba(159,170,159,.35)';
+        ctx.font = '600 13px "PingFang SC", sans-serif';
+        ctx.fillText((open ? '' : '锁 ') + '第 ' + (i + 1) + ' 关', r.x + r.w / 2, r.y + 20);
+        ctx.font = '11px "PingFang SC", sans-serif';
+        ctx.fillText(LEVELS[i].name.replace(/^第.关 · /, ''), r.x + r.w / 2, r.y + 36);
+      }
+
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('点击屏幕 / 按任意键开始', W / 2, 540);
+      ctx.fillText('点击屏幕 / 按 Enter 从第 ' + (selectedLevel + 1) + ' 关开始', W / 2, 552);
       ctx.fillStyle = 'rgba(159,170,159,.6)';
       ctx.font = '12px "PingFang SC", sans-serif';
-      ctx.fillText('这是灰盒验证版，不是正式美术', W / 2, 590);
+      ctx.fillText('这是灰盒验证版，不是正式美术', W / 2, 578);
+      const setR = TITLE_UI.settings;
       ctx.fillStyle = '#57d0c3';
       ctx.font = '600 14px "PingFang SC", sans-serif';
-      ctx.fillText('设置（O / 点击这里）', W / 2, 628);
+      ctx.fillText('设置（O / 点击这里）', setR.x + setR.w / 2, setR.y + 26);
+      const diffR = TITLE_UI.difficulty;
       ctx.fillStyle = isHardcore() ? '#ff9a6a' : '#9faa9f';
       ctx.font = '600 13px "PingFang SC", sans-serif';
-      ctx.fillText(isHardcore() ? '难度：硬核 · 一击倒地 / ' + HARDCORE_LIVES + ' 命（H 切换）' : '难度：普通（H 切换）', W / 2, 666);
+      ctx.fillText(isHardcore() ? '难度：硬核 · 一击倒地 / ' + HARDCORE_LIVES + ' 命（H 切换）' : '难度：普通（H 切换）',
+        diffR.x + diffR.w / 2, diffR.y + 22);
       return;
     }
 
@@ -5701,6 +5867,7 @@
     ctx.translate(-camera.x + off.x, -camera.y + off.y);
     drawWorld();
     ctx.restore();
+    drawVignette();
     drawHUD();
     drawOverlay();
 
@@ -5713,12 +5880,27 @@
     return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height };
   }
 
+  function unlockedLevels() {
+    return clamp((save.progress.level || 0) + 1, 1, LEVELS.length);
+  }
+
+  function levelPillRect(i) {
+    const w = 130;
+    const gap = 10;
+    const total = LEVELS.length * w + (LEVELS.length - 1) * gap;
+    return { x: W / 2 - total / 2 + i * (w + gap), y: 452, w, h: 44 };
+  }
+
+  const TITLE_UI = {
+    settings: { x: W / 2 - 120, y: 596, w: 240, h: 38 },
+    difficulty: { x: W / 2 - 190, y: 640, w: 380, h: 32 },
+  };
+
   function startFromTitle() {
-    if (state === 'title') {
-      resetGame();
-      return true;
-    }
-    return false;
+    if (state !== 'title') return false;
+    levelIndex = clamp(selectedLevel, 0, LEVELS.length - 1);
+    resetGame();
+    return true;
   }
 
   canvas.addEventListener('pointerdown', e => {
@@ -5727,15 +5909,25 @@
     const p = toGame(e);
 
     if (state === 'title') {
-      if (pointInRect(p.x, p.y, { x: W / 2 - 120, y: 604, w: 240, h: 40 })) {
+      if (pointInRect(p.x, p.y, TITLE_UI.settings)) {
         openSettings('title');
         return;
       }
-      if (pointInRect(p.x, p.y, { x: W / 2 - 190, y: 646, w: 380, h: 34 })) {
+      if (pointInRect(p.x, p.y, TITLE_UI.difficulty)) {
         cycleDifficulty();
         return;
       }
-      resetGame();
+      for (let i = 0; i < LEVELS.length; i += 1) {
+        if (!pointInRect(p.x, p.y, levelPillRect(i))) continue;
+        if (i >= unlockedLevels()) {
+          showToast('先通关前面的关卡才能解锁');
+          return;
+        }
+        selectedLevel = i;
+        startFromTitle();
+        return;
+      }
+      startFromTitle();
       return;
     }
     if (state === 'gameover') { resetGame(); return; }
@@ -5835,6 +6027,21 @@
     resumeAudio();
     if (state === 'title' && e.code === 'KeyO') { openSettings('title'); return; }
     if (state === 'title' && e.code === 'KeyH') { cycleDifficulty(); return; }
+    // 标题页关卡选择：左右移动，Enter / Space 开始。
+    if (state === 'title' && (e.code === 'ArrowLeft' || e.code === 'KeyA')) {
+      selectedLevel = clamp(selectedLevel - 1, 0, unlockedLevels() - 1);
+      sfx('menuMove');
+      return;
+    }
+    if (state === 'title' && (e.code === 'ArrowRight' || e.code === 'KeyD')) {
+      selectedLevel = clamp(selectedLevel + 1, 0, unlockedLevels() - 1);
+      sfx('menuMove');
+      return;
+    }
+    if (state === 'title' && (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space')) {
+      startFromTitle();
+      return;
+    }
     if (state === 'gameover' && e.code === 'Escape') { resetGame(); state = 'title'; return; }
     if (startFromTitle()) return;
     if (e.code === 'KeyM' && !e.repeat) { toggleMute(); return; }
@@ -5961,6 +6168,7 @@
     loadLevel, advanceLevel, waterYAt, inWater, laserPhase,
     padSnapshot, pollGamepad, burst, validateLevel,
     isTopdown, levelHeight, updateTopdown, pushOutOfBlocks, topdownShot,
+    startFromTitle, unlockedLevels, levelPillRect, musicUpdate, currentTheme, showBriefing,
     drawWorld, drawHUD, drawOverlay,
     get state() { return state; },
     get player() { return player; },
@@ -5997,6 +6205,12 @@
     get firstRelic() { return FIRST_RELIC; },
     get toastText() { return toastText; },
     get camera() { return camera; },
+    get briefingT() { return briefingT; },
+    get briefingIndex() { return briefingIndex; },
+    get story() { return STORY; },
+    get selectedLevel() { return selectedLevel; },
+    set selectedLevel(v) { selectedLevel = clamp(Math.round(v), 0, LEVELS.length - 1); },
+    get titleUI() { return TITLE_UI; },
     get muted() { return muted; },
     get sfxNames() { return Object.keys(SFX); },
     get settings() { return settings; },

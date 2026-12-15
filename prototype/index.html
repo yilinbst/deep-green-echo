@@ -2,13 +2,21 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#090d0b">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>深绿回声 · 灰盒原型</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div id="stage">
   <canvas id="game" width="1280" height="720"></canvas>
+</div>
+<div id="rotate">
+  <strong>请把手机横过来</strong>
+  <span>横屏后左摇杆移动，右下按钮跳跃 / 翻滚 / 射击</span>
 </div>
 <script src="game.js"></script>
 </body>

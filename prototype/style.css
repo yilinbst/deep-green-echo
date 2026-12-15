@@ -3,6 +3,7 @@ html, body {
   margin: 0;
   background: #090d0b;
   overflow: hidden;
+  overscroll-behavior: none;
 }
 
 body {
@@ -10,10 +11,14 @@ body {
   align-items: center;
   justify-content: center;
   font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  /* 手机横屏时给刘海与 Home 条留出安全区 */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  box-sizing: border-box;
 }
 
 #stage {
   width: min(100vw, 177.78vh);
+  width: min(100vw, 177.78dvh);
   aspect-ratio: 16 / 9;
   position: relative;
   box-shadow: 0 0 80px rgba(0, 0, 0, .8);
@@ -27,4 +32,40 @@ canvas {
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* 竖屏 + 触屏：提示横过来玩，避免在窄屏上打不准 */
+#rotate {
+  display: none;
+}
+
+@media (orientation: portrait) and (pointer: coarse) {
+  #stage {
+    width: 100vw;
+    aspect-ratio: auto;
+    height: 100dvh;
+  }
+
+  #rotate {
+    display: flex;
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 14px;
+    background: rgba(6, 12, 10, .92);
+    color: #a9eee3;
+    font-size: 17px;
+    letter-spacing: .04em;
+    text-align: center;
+    padding: 24px;
+  }
+
+  #rotate strong {
+    font-size: 22px;
+    color: #e9e5d9;
+  }
 }
