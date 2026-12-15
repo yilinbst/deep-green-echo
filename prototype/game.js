@@ -1,4 +1,7 @@
-/* 深绿回声 · 灰盒原型 v0.22
+/* 深绿回声 · 灰盒原型 v0.23
+ * v0.23：位图主角验证（L1）——新增一张同风格立绘 assets/hero-stand.jpg，运行时洋红抠底并裁到人物包围盒，
+ *        站立 / 下蹲改由位图绘制（翻滚与卧倒仍用程序化），`Y` 在两种画法间 A/B 切换；
+ *        图片缺失或测试环境无 DOM 时自动退回程序化，判定盒与数值完全不变。
  * v0.22：视觉方向对齐样例——第一关改成参考图的白昼青绿废墟（亮青雾、灰白岩体、发光菌伞、苔藓与阔叶灌木），
  *        主角重做为 6.5–7 头身轻装搜救员（白灰分段护甲、短橙围巾、胸口青绿过滤器、救援符号、夜视护目镜）；
  *        顶部加 HUD 压暗层保证亮背景可读，简报挪到右下避开出生点。其余五关仍是暗色主题，待确认后再统一。
@@ -6295,12 +6298,118 @@
     ctx.restore();
   }
 
+  // ---------- 位图主角（L1 验证） ----------
+  // 只替换主角：立绘素材带洋红底，运行时抠掉并裁到人物包围盒；
+  // 图片未就绪、加载失败或测试环境没有 DOM 时，自动退回程序化绘制。
+  const heroArt = { ready: false, keyed: null };
+  let heroArtOn = true;
+
+  function keyOutImage(img) {
+    try {
+      const w = img.naturalWidth || img.width;
+      const h = img.naturalHeight || img.height;
+      if (!w || !h) return null;
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const g = c.getContext('2d');
+      g.drawImage(img, 0, 0);
+      const data = g.getImageData(0, 0, w, h);
+      const px = data.data;
+      let minX = w;
+      let minY = h;
+      let maxX = 0;
+      let maxY = 0;
+      for (let y = 0; y < h; y += 1) {
+        for (let x = 0; x < w; x += 1) {
+          const i = (y * w + x) * 4;
+          const r = px[i];
+          const gg = px[i + 1];
+          const b = px[i + 2];
+          const d = Math.min(r, b) - gg;
+          if (d > 55 && r > 110 && b > 110) {
+            px[i + 3] = 0;
+            continue;
+          }
+          if (d > 24) {
+            // 半透明边缘去洋红溢色
+            px[i] = Math.round(r * 0.82);
+            px[i + 1] = Math.min(255, gg + 24);
+            px[i + 2] = Math.round(b * 0.82);
+            px[i + 3] = Math.round(px[i + 3] * 0.8);
+          }
+          if (px[i + 3] > 24) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+      g.putImageData(data, 0, 0);
+      if (maxX <= minX || maxY <= minY) return null;
+      // 裁到人物包围盒，绘制时“脚底对齐地面、头顶对齐身高”
+      const cw = maxX - minX + 1;
+      const ch = maxY - minY + 1;
+      const out = document.createElement('canvas');
+      out.width = cw;
+      out.height = ch;
+      out.getContext('2d').drawImage(c, minX, minY, cw, ch, 0, 0, cw, ch);
+      return out;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function loadHeroArt() {
+    if (typeof Image !== 'function' || typeof document === 'undefined') return;
+    if (typeof document.createElement !== 'function') return;
+    const img = new Image();
+    img.onload = () => {
+      const keyed = keyOutImage(img);
+      if (!keyed) return;
+      heroArt.keyed = keyed;
+      heroArt.ready = true;
+    };
+    img.onerror = () => { heroArt.ready = false; };
+    img.src = 'assets/hero-stand.jpg';
+  }
+
+  function drawHeroSprite() {
+    const img = heroArt.keyed;
+    const p = player;
+    // 立绘已裁到人物边界：站立时略高于碰撞盒，下蹲时压扁到蹲姿高度
+    const h = p.stance === 'crouch' ? p.h * 0.84 : p.h * 1.04;
+    const w = h * (img.width / img.height);
+    // 枪口让包围盒偏右，锚点往左收一点，人物才站在判定盒中间
+    const ax = w * 0.42;
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.scale(p.facing, 1);
+    ctx.drawImage(img, -ax, -h, w, h);
+    if (p.muzzle > 0) {
+      ctx.fillStyle = '#fff0b8';
+      ctx.beginPath();
+      ctx.arc(ax + w * 0.4, -h * 0.56, 7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   function drawPlayer() {
     const p = player;
     const h = p.h;
     const flick = p.invuln > 0 && Math.floor(p.invuln * 18) % 2 === 0;
-    groundShadow(p.x, p.y + 2, p.stance === 'prone' ? 34 : 20, 0.3);
+    const bitmapHero = heroArtOn && heroArt.ready && p.stance !== 'prone';
+    groundShadow(p.x, p.y + 2, p.stance === 'prone' ? 34 : (bitmapHero ? 30 : 20), 0.32);
     if (flick) ctx.globalAlpha = 0.45;
+
+    // 位图主角只在站立 / 下蹲时接管；翻滚与卧倒仍是程序化剪影
+    if (heroArtOn && heroArt.ready && p.rollTime <= 0 && p.stance !== 'prone') {
+      drawHeroSprite();
+      ctx.globalAlpha = 1;
+      return;
+    }
 
     ctx.save();
     ctx.translate(p.x, p.y);
@@ -6983,7 +7092,7 @@
       ctx.fillRect(W / 2 - lineW / 2, 208, lineW, 2);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.22', W / 2, 238);
+      ctx.fillText('灰盒可玩原型 v0.23', W / 2, 238);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('三年前，一支救援队在禁区失联；白塔封锁了整片区域。', W / 2, 288);
@@ -7556,6 +7665,12 @@
     if (state === 'gameover' && e.code === 'Escape') { resetGame(); state = 'title'; return; }
     if (startFromTitle()) return;
     if (e.code === 'KeyM' && !e.repeat) { toggleMute(); return; }
+    // A/B 对照：Y 在“位图立绘”和“程序化剪影”之间切换主角画法
+    if (e.code === 'KeyY' && !e.repeat && heroArt.ready) {
+      heroArtOn = !heroArtOn;
+      showToast(heroArtOn ? '主角：位图立绘（Y 切换）' : '主角：程序化剪影（Y 切换）');
+      return;
+    }
     if (e.code === 'KeyR') { resetGame(); return; }
     if (state === 'pause') {
       if (e.code === 'ArrowUp' || e.code === 'KeyW') { movePause(-1); return; }
@@ -7680,7 +7795,7 @@
     padSnapshot, pollGamepad, burst, validateLevel,
     isTopdown, levelHeight, updateTopdown, pushOutOfBlocks, topdownShot,
     startFromTitle, unlockedLevels, levelPillRect, musicUpdate, currentTheme, showBriefing,
-    drawWorld, drawHUD, drawOverlay,
+    drawWorld, drawHUD, drawOverlay, drawPlayer,
     get state() { return state; },
     get player() { return player; },
     get boss() { return boss; },
@@ -7763,12 +7878,16 @@
     get levels() { return LEVELS; },
     get level() { return currentLevel(); },
     get levelIndex() { return levelIndex; },
+    get heroArt() { return heroArt; },
+    get heroArtOn() { return heroArtOn; },
+    set heroArtOn(v) { heroArtOn = !!v; },
   };
 
   // 初始化
   loadSave();
   layoutTouch();
   applyVolume();
+  loadHeroArt();
   resetGame();
   state = 'title';
   requestAnimationFrame(frame);
