@@ -118,3 +118,19 @@ test('硬核命数耗尽会清掉续关快照', () => {
   assert.equal(api.state, 'gameover');
   assert.equal(api.runState, null, '结算后不该留下可续的残局');
 });
+
+test('暂停菜单回到标题会留下续关快照，并能从快照继续', () => {
+  const api = loadGame();
+  api.resetGame();
+  api.openPause();
+  // PAUSE_ITEMS：继续 / 设置 / 重开本局 / 回到标题
+  api.movePause(1);
+  api.movePause(1);
+  api.movePause(1);
+  api.activatePause();
+  assert.equal(api.state, 'title', '应回到标题');
+  assert.ok(api.runState, '回到标题就该写下续关快照（暂停时 state 是 pause）');
+  assert.equal(api.resumeRun(), true);
+  assert.equal(api.state, 'play');
+  assert.equal(api.runState.level, 0);
+});

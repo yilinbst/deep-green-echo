@@ -960,8 +960,9 @@
   }
 
   // 退出到标题时记录一次：有检查点就从最近点亮的检查点续，没有就从关卡起点续。
+  // 注意暂停菜单里 state 已经是 pause，这里要一并放行。
   function saveRunOnExit() {
-    if (state !== 'play') return false;
+    if (state !== 'play' && state !== 'pause') return false;
     const idx = checkpoints.reduce((best, cp, i) => (cp.active ? i : best), -1);
     return !!snapshotRun(idx);
   }
