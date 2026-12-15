@@ -1,4 +1,6 @@
-/* 深绿回声 · 灰盒原型 v0.28
+/* 深绿回声 · 灰盒原型 v0.29
+ * v0.29：Boss 拆件第四台「门神」——左右护卫机换成位图机体，护盾单独成件：合上时整块盖住机体并压暗，
+ *        收起时只留一截盾缘缩在脚下；露出的橙色核心仍按状态绘制，换边提示与预警带不变。
  * v0.28：Boss 拆件第三台「多臂实验体」——躯干与手臂拆成两张图：手臂垫在躯干后面按肩座挂载，
  *        横扫前向外张开、被打断后压暗垂落；核心孔按立绘比例重算（-91），臂力条与核心状态色仍由代码绘制。
  * v0.27：Boss 拆件第二台「铁啮」——履带车体换成位图（履带、车体、舱盖、锈迹与菌丝一次画完），
@@ -5452,6 +5454,9 @@
       ctx.stroke();
     }
 
+    if (bossArt.gatekeeperPod) {
+      drawGatekeeperArt(e);
+    } else {
     for (const side of [-1, 1]) {
       const px = x + side * 78;
       const open = e.exposedSide === side;
@@ -5522,6 +5527,7 @@
         ctx.fill();
       }
     }
+    }
 
     // 招式预警
     if (e.action === 'tele') {
@@ -5553,6 +5559,57 @@
     ctx.font = '600 12px "PingFang SC", sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(e.exposedSide < 0 ? '◀ 左侧护盾收起' : '右侧护盾收起 ▶', x, y - 246);
+  }
+
+  // 门神：左右两台护卫机各一张立绘，护盾是独立部件——合上时整块盖住机体，
+  // 收起时缩进底座只露上缘，露出的橙色核心仍由代码绘制。
+  function drawGatekeeperArt(e) {
+    const pod = bossArt.gatekeeperPod;
+    const shield = bossArt.gatekeeperShield;
+    if (!pod) return;
+    const x = e.x;
+    const y = e.y;
+    const ph = 190;
+    const pw = ph * (pod.width / pod.height);
+    const sh = 176;
+    const sw = shield ? sh * (shield.width / shield.height) : 0;
+    for (const side of [-1, 1]) {
+      const px = x + side * 72;
+      const open = e.exposedSide === side;
+      // 机体：护盾合上时压暗，受击时闪白
+      ctx.save();
+      ctx.translate(px, y + 2);
+      if (e.flash > 0) {
+        try { ctx.filter = 'brightness(1.6)'; } catch (err11) { /* 忽略 */ }
+      } else if (!open) {
+        try { ctx.filter = 'brightness(.82)'; } catch (err12) { /* 忽略 */ }
+      }
+      ctx.drawImage(pod, -pw / 2, -ph, pw, ph);
+      ctx.restore();
+      if (open && shield) {
+        // 护盾收起：只画最上面一截，压在机体下缘，像缩进底座
+        const cut = shield.height * (44 / sh);
+        ctx.drawImage(shield, 0, 0, shield.width, cut, px - sw / 2, y - 96, sw, 44);
+      }
+      if (open) {
+        const cy = y - 130;
+        const pulse = 1 + Math.sin(elapsed * 6) * 0.12;
+        const glow = ctx.createRadialGradient(px, cy, 4, px, cy, 46);
+        glow.addColorStop(0, 'rgba(255,154,106,.5)');
+        glow.addColorStop(1, 'rgba(255,154,106,0)');
+        ctx.fillStyle = glow;
+        ctx.fillRect(px - 46, cy - 46, 92, 92);
+        ctx.fillStyle = '#ff9a6a';
+        ctx.beginPath();
+        ctx.arc(px, cy, 12 * pulse, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#ffe0d0';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      } else if (shield) {
+        ctx.drawImage(shield, px - sw / 2, y - 216, sw, sh);
+      }
+    }
   }
 
   // 环形孵化心：外环硬壳 + 中心发光核心，俯视关里是唯一的圆形 Boss。
@@ -6184,6 +6241,8 @@
     ironchewBody: 'assets/boss-ironchew-body.jpg',
     multiarmBody: 'assets/boss-multiarm-body.jpg',
     multiarmArm: 'assets/boss-multiarm-arm.jpg',
+    gatekeeperPod: 'assets/boss-gatekeeper-pod.jpg',
+    gatekeeperShield: 'assets/boss-gatekeeper-shield.jpg',
   };
   const bossArt = {};
 
@@ -7648,7 +7707,7 @@
       ctx.fillRect(W / 2 - lineW / 2, 208, lineW, 2);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.28', W / 2, 238);
+      ctx.fillText('灰盒可玩原型 v0.29', W / 2, 238);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('三年前，一支救援队在禁区失联；白塔封锁了整片区域。', W / 2, 288);
