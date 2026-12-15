@@ -1,4 +1,6 @@
-/* 深绿回声 · 灰盒原型 v0.27
+/* 深绿回声 · 灰盒原型 v0.28
+ * v0.28：Boss 拆件第三台「多臂实验体」——躯干与手臂拆成两张图：手臂垫在躯干后面按肩座挂载，
+ *        横扫前向外张开、被打断后压暗垂落；核心孔按立绘比例重算（-91），臂力条与核心状态色仍由代码绘制。
  * v0.27：Boss 拆件第二台「铁啮」——履带车体换成位图（履带、车体、舱盖、锈迹与菌丝一次画完），
  *        矢量车体直接跳过；核心弱点下移到车体中段对齐立绘，钻头加安装座与滚动螺旋刃，长度与 drillBox 判定一致。
  * v0.26：Boss 拆件试点——回响救援机换成「躯干 + 左右手臂」两张图，手臂按肩座挂载、出招外张、硬直下垂；
@@ -1607,8 +1609,8 @@
   }
 
   function bossCoreY(e) {
-    // 铁啮的弱点跟着立绘挪到车体中段，避免核心光晕浮在车顶
-    return e.y - (e.bossKind === 'ironchew' ? 72 : e.bossKind === 'multiarm' ? 128 : 130);
+    // 铁啮的弱点跟着立绘挪到车体中段，多臂的核心对准立绘胸口孔，避免光晕浮在体外
+    return e.y - (e.bossKind === 'ironchew' ? 72 : e.bossKind === 'multiarm' ? 91 : 130);
   }
 
   // 多臂实验体的两条手臂各有独立判定盒，站在机体的左右前方。
@@ -5210,7 +5212,24 @@
     const x = e.x;
     const y = e.y;
     const phase2 = e.phase === 2;
+    const hasBody = !!bossArt.multiarmBody;
 
+    // 有立绘时：手臂垫在躯干后面，臂力条单独补
+    if (hasBody) {
+      drawMultiarmArmsArt(e);
+      drawMultiarmBodyArt(e);
+      for (const arm of (e.arms || [])) {
+        if (arm.dead || arm.hp >= arm.maxHp) continue;
+        const bx = x + arm.side * 94;
+        const by = y - 186;
+        ctx.fillStyle = 'rgba(20,28,22,.7)';
+        ctx.fillRect(bx - 26, by, 52, 6);
+        ctx.fillStyle = '#d8b48a';
+        ctx.fillRect(bx - 26, by, 52 * (arm.hp / arm.maxHp), 6);
+      }
+    }
+
+    if (!hasBody) {
     // 底座：金属渐变 + 接触阴影
     groundShadow(x, y + 4, 62, 0.34);
     ctx.fillStyle = vgrad(y - 44, y, '#6b7a70', '#3a463f');
@@ -5323,19 +5342,28 @@
         ctx.fillRect(shoulderX - 26, shoulderY - 22, 52 * (arm.hp / arm.maxHp), 6);
       }
     }
+    }
 
     // 核心
-    const coreY = y - 128;
+    const coreY = bossCoreY(e);
     const pulse = 1 + Math.sin(elapsed * 4) * 0.08;
     const glow = ctx.createRadialGradient(x, coreY, 4, x, coreY, 52);
     glow.addColorStop(0, phase2 ? 'rgba(255,122,92,.45)' : 'rgba(87,208,195,.4)');
     glow.addColorStop(1, 'rgba(87,208,195,0)');
     ctx.fillStyle = glow;
     ctx.fillRect(x - 60, coreY - 60, 120, 120);
-    ctx.fillStyle = armsAlive(e) ? '#5f8f84' : '#ffb15c';
-    ctx.beginPath();
-    ctx.arc(x, coreY, (phase2 ? 22 : 18) * pulse, 0, Math.PI * 2);
-    ctx.fill();
+    if (bossArt.multiarmBody) {
+      // 立绘已经有核心孔：只叠一层状态色，避免把美术的孔盖成一坨
+      ctx.fillStyle = armsAlive(e) ? 'rgba(87,208,195,.5)' : 'rgba(255,177,92,.72)';
+      ctx.beginPath();
+      ctx.arc(x, coreY, 13 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.fillStyle = armsAlive(e) ? '#5f8f84' : '#ffb15c';
+      ctx.beginPath();
+      ctx.arc(x, coreY, (phase2 ? 22 : 18) * pulse, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.strokeStyle = '#d8fff7';
     ctx.lineWidth = 2;
     ctx.stroke();
@@ -5354,7 +5382,7 @@
       ctx.fillStyle = '#fff0b8';
       ctx.font = '600 12px "PingFang SC", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('核心暴露', x, y - 208);
+      ctx.fillText('核心暴露', x, bossArt.multiarmBody ? y - 238 : y - 208);
     }
 
     // 招式预警
@@ -6105,6 +6133,48 @@
     ctx.restore();
   }
 
+  // 多臂实验体：躯干 + 左右手臂拆成两张图。手臂画在躯干后面，肩座被躯干盖住，
+  // 出招时向外张开、被打断后垂在身侧并压暗，臂力条与核心仍由代码绘制。
+  function drawMultiarmBodyArt(e) {
+    const img = bossArt.multiarmBody;
+    if (!img) return;
+    const bh = 200;
+    const bw = bh * (img.width / img.height);
+    groundShadow(e.x, e.y + 4, 82, 0.34);
+    ctx.save();
+    ctx.translate(e.x, e.y + 2);
+    if (e.flash > 0) {
+      try { ctx.filter = 'brightness(1.5)'; } catch (err8) { /* 忽略 */ }
+    }
+    ctx.drawImage(img, -bw / 2, -bh, bw, bh);
+    ctx.restore();
+  }
+
+  function drawMultiarmArmsArt(e) {
+    const img = bossArt.multiarmArm;
+    if (!img) return;
+    const ah = 140;
+    const aw = ah * (img.width / img.height);
+    for (const arm of (e.arms || [])) {
+      const side = arm.side;
+      const active = !arm.dead;
+      const sweep = active && e.action === 'tele' && (e.attack === 'sweepLow' || e.attack === 'sweepHigh');
+      const swing = Math.sin(elapsed * 1.3 + side * 1.7) * 0.025;
+      const angle = active ? (sweep ? 0.4 : 0.04) + swing : -0.14;
+      ctx.save();
+      ctx.translate(e.x + side * 94, e.y - 160);
+      ctx.scale(-side, 1);
+      ctx.rotate(angle);
+      if (!active) {
+        try { ctx.filter = 'brightness(.4) saturate(.5)'; } catch (err9) { /* 忽略 */ }
+      } else if (arm.flash > 0) {
+        try { ctx.filter = 'brightness(1.6)'; } catch (err10) { /* 忽略 */ }
+      }
+      ctx.drawImage(img, -aw * 0.48, -ah * 0.03, aw, ah);
+      ctx.restore();
+    }
+  }
+
   // ---------- Boss 拆件立绘 ----------
   // 第一个试点：回响救援机 = 躯干 + 左右手臂两张图，挂到原有状态机上；
   // 核心、探照灯、过热环与横扫预警仍由代码画，保证弱点与出招提示不被美术盖掉。
@@ -6112,6 +6182,8 @@
     resonatorBody: 'assets/boss-resonator-body.jpg',
     resonatorArm: 'assets/boss-resonator-arm.jpg',
     ironchewBody: 'assets/boss-ironchew-body.jpg',
+    multiarmBody: 'assets/boss-multiarm-body.jpg',
+    multiarmArm: 'assets/boss-multiarm-arm.jpg',
   };
   const bossArt = {};
 
@@ -7576,7 +7648,7 @@
       ctx.fillRect(W / 2 - lineW / 2, 208, lineW, 2);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.27', W / 2, 238);
+      ctx.fillText('灰盒可玩原型 v0.28', W / 2, 238);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('三年前，一支救援队在禁区失联；白塔封锁了整片区域。', W / 2, 288);
