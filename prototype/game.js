@@ -1,4 +1,6 @@
-/* 深绿回声 · 灰盒原型 v0.17
+/* 深绿回声 · 灰盒原型 v0.18
+ * v0.18：数值平衡——用测试 harness 量化六个 Boss 的击杀耗时与受击频率，多臂实验体拆掉一条手臂后
+ *        本体减伤从 25% 放宽到 50%，环形孵化心扩大核心判定、削弱外壳减免、放慢脉冲弹并拉长出招间隔。
  * v0.17：程序化美术升级——玩家 / 敌人 / 六个 Boss 全部改成多层剪影 + 竖直渐变 + 描边 + 边缘光，
  *        场地方块与平台加材质接缝、铆钉与投影，背景补山脊受光线、呼吸窗户、漂移雾气与孢子尘，
  *        标题页加呼吸光斑、扫描线与上飘信号尘；仍然不引入任何位图资产。
@@ -1902,17 +1904,17 @@
         if (e.attack === 'spray') {
           hatcheryBurst(e, e.phase === 2 ? 16 : 12, 300, '#b7e34a', 1);
         } else if (e.attack === 'pulse') {
-          hatcheryBurst(e, 20, 200, '#7fae3c', 1);
+          hatcheryBurst(e, 16, 200, '#7fae3c', 1);
         } else {
           for (let i = 0; i < MINION_CAP && aliveMinions() < MINION_CAP; i += 1) summonTopdownMinion(e);
           showToast('孵化心投放增援');
         }
         e.action = 'recover';
-        e.actionT = e.phase === 2 ? 0.5 : 0.7;
+        e.actionT = e.phase === 2 ? 0.7 : 0.95;
         e.vulnerable = 1.4;
       } else {
         e.action = 'idle';
-        e.actionT = e.phase === 2 ? 0.6 : 0.85;
+        e.actionT = e.phase === 2 ? 0.7 : 0.95;
       }
       return;
     }
@@ -3550,7 +3552,9 @@
             }
             if (e.type === 'boss') {
               if (e.bossKind === 'multiarm' && armsAlive(e)) {
-                dmg = Math.max(1, Math.round(dmg * 0.25));
+                // 双臂都在时本体只吃 25%；拆掉一条后压力转移，本体提升到 50%。
+                const alive = e.arms.filter(a => !a.dead).length;
+                dmg = Math.max(1, Math.round(dmg * (alive >= 2 ? 0.25 : 0.5)));
               } else if (e.bossKind === 'gatekeeper') {
                 // 只有收起护盾的一侧吃满伤害，另一侧被装甲挡掉大半。
                 const hitSide = b.x < e.x ? -1 : 1;
@@ -3562,8 +3566,8 @@
               } else if (e.bossKind === 'hatchery') {
                 // 外壳很硬，只有正中的发光核心吃满伤害。
                 const dc = Math.hypot(b.x - e.x, b.y - (e.y - e.h / 2));
-                if (dc <= 92) dmg = e.vulnerable > 0 ? dmg + 2 : Math.max(dmg, 2);
-                else dmg = Math.max(1, Math.round(dmg * 0.3));
+                if (dc <= 100) dmg = e.vulnerable > 0 ? dmg + 2 : Math.max(dmg, 2);
+                else dmg = Math.max(1, Math.round(dmg * 0.4));
               } else {
                 // 子弹先撞到外壳，按命中高度判断是否打中胸口核心。
                 const coreY = bossCoreY(e);
@@ -6470,7 +6474,7 @@
       ctx.fillRect(W / 2 - lineW / 2, 208, lineW, 2);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.17', W / 2, 238);
+      ctx.fillText('灰盒可玩原型 v0.18', W / 2, 238);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('三年前，一支救援队在禁区失联；白塔封锁了整片区域。', W / 2, 288);
