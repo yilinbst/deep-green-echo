@@ -71,6 +71,37 @@ test('钻头撞到战场边界后进入过热，不再继续移动', () => {
   assert.equal(boss.x, api.bossArena.left + 110, '应被夹在战场边界内');
   assert.equal(boss.action, 'recover');
   assert.ok(boss.vulnerable > 0, '撞墙后应给反击窗口');
+  assert.ok(api.toastText.includes('钻头卡入边界'), api.toastText);
+});
+
+test('钻头是低位判定：跳起可越过，蹲伏仍会被撞到', () => {
+  // 跳起：脚底高于钻头盒顶部，正面穿过也不会掉血。
+  const api = loadGame();
+  const boss = setupIronchew(api);
+  api.player.x = boss.x - 130;
+  api.player.y = boss.y - 120;
+  api.player.invuln = 0;
+  boss.chargeDir = -1;
+  boss.charging = 0.6;
+
+  const hp0 = api.player.hp;
+  for (let i = 0; i < 90 && boss.charging > 0; i += 1) api.bossUpdate(boss, STEP);
+  assert.equal(api.player.hp, hp0, '跳起应完全避开钻头');
+  assert.equal(boss.charging, 0, '突进仍应在边界结束');
+
+  // 蹲伏高度仍在钻头判定带内。
+  const api2 = loadGame();
+  const boss2 = setupIronchew(api2);
+  api2.player.x = boss2.x - 130;
+  api2.player.y = 650;
+  api2.player.invuln = 0;
+  api2.applyStance('crouch');
+  boss2.chargeDir = -1;
+  boss2.charging = 0.6;
+
+  const crouchHp = api2.player.hp;
+  for (let i = 0; i < 30 && boss2.charging > 0; i += 1) api2.bossUpdate(boss2, STEP);
+  assert.ok(api2.player.hp <= crouchHp - 2, '蹲伏应被钻头撞中');
 });
 
 test('被钻头正面撞到扣 2 格', () => {

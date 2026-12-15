@@ -1,4 +1,6 @@
-/* 深绿回声 · 灰盒原型 v0.7
+/* 深绿回声 · 灰盒原型 v0.8
+ * v0.8：铁啮的钻头改为独立低位判定盒——突进时贴地危险带可视化，跳起可完全越过，
+ *       站立 / 蹲伏仍会被撞到；撞到边界时会提示「钻头卡入边界 · 反击窗口」。
  * v0.7：第二关 Boss「隧道掘进机 铁啮」——钻头突进 + 落石两阶段；
  *       补 Boss 弱点判定按机体高度区分，修正 Boss 绘制未按坐标平移的问题。
  * v0.6：关卡数据化扩到两关（LEVELS + levelIndex），通关后可进入下一关；
@@ -794,6 +796,14 @@
     return e.y - (e.bossKind === 'ironchew' ? 96 : 130);
   }
 
+  // 钻头是独立的低位判定盒：跳起来能完全越过，站立 / 蹲伏都会被撞到。
+  function drillBox(e) {
+    const dir = e.chargeDir || -1;
+    const w = 84;
+    const x = dir > 0 ? e.x + e.w / 2 - 10 : e.x - e.w / 2 - w + 10;
+    return { x, y: e.y - 104, w, h: 94 };
+  }
+
   function startBossAttack(e) {
     if (e.bossKind === 'ironchew') {
       startIronchewAttack(e);
@@ -1025,7 +1035,7 @@
     shake = Math.max(shake, 6);
   }
 
-  function endIronchewCharge(e) {
+  function endIronchewCharge(e, reason) {
     e.charging = 0;
     e.action = 'recover';
     e.actionT = e.phase === 2 ? 0.45 : 0.65;
@@ -1034,6 +1044,7 @@
     sfx('stomp');
     burst(e.x + e.chargeDir * 90, GROUND_Y - 12, '#ffb15c', 16, 200);
     shake = Math.max(shake, 10);
+    if (reason === 'wall') showToast('钻头卡入边界 · 反击窗口');
   }
 
   function ironchewUpdate(e, dt) {
@@ -1045,15 +1056,15 @@
       const maxX = bossArena.right - 110;
       if (e.x <= minX || e.x >= maxX) {
         e.x = clamp(e.x, minX, maxX);
-        endIronchewCharge(e);
+        endIronchewCharge(e, 'wall');
         return;
       }
-      if (overlapBox(ebox(e), pbox())) {
+      if (overlapBox(drillBox(e), pbox())) {
         hurtPlayer(2);
-        endIronchewCharge(e);
+        endIronchewCharge(e, 'hit');
         return;
       }
-      if (e.charging <= 0) endIronchewCharge(e);
+      if (e.charging <= 0) endIronchewCharge(e, 'timeout');
       return;
     }
 
@@ -2514,6 +2525,17 @@
       ctx.fillText('核心过热', x, y - 156);
     }
 
+    // 突进中的钻头判定可视化：贴地的危险带，跳起即可越过。
+    if (e.charging > 0) {
+      const box = drillBox(e);
+      ctx.save();
+      ctx.globalAlpha = 0.3 + Math.sin(elapsed * 22) * 0.1;
+      ctx.fillStyle = '#ff7a5c';
+      rr(box.x, box.y, box.w, box.h, 10);
+      ctx.fill();
+      ctx.restore();
+    }
+
     // 突进预警：地面指示线
     if (e.action === 'tele' && e.attack === 'drill') {
       ctx.save();
@@ -3151,7 +3173,7 @@
       ctx.fillText('深绿回声', W / 2, 250);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.7', W / 2, 292);
+      ctx.fillText('灰盒可玩原型 v0.8', W / 2, 292);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('两关段落：跑图、检查点、改件三选一、两阶段 Boss', W / 2, 348);
