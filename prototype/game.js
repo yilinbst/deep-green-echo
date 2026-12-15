@@ -3799,7 +3799,7 @@
       const bx = off2 + i * 760;
       const towers = [[bx + 60, 380, 120, 270], [bx + 220, 440, 90, 210], [bx + 360, 340, 150, 310]];
       towers.forEach(([x, y, w, h], k) => {
-        ctx.fillStyle = vgrad(y, y + h, shade(th.near, 0.08), shade(th.near, -0.5));
+        ctx.fillStyle = vgrad(y, y + h, shade(th.near, -0.02), shade(th.near, -0.55));
         ctx.fillRect(x, y, w, h);
         ctx.fillStyle = alpha(th.edge, 0.25);
         ctx.fillRect(x, y, w, 2);
@@ -4107,13 +4107,21 @@
         ctx.fillStyle = 'rgba(4,10,8,.34)';
         ctx.fillRect(b.x + 8, b.y + b.h, Math.max(0, b.w - 16), 14);
       }
-      ctx.fillStyle = vgrad(b.y, b.y + b.h, shade(th.ground, b.y === GROUND_Y ? 0.1 : 0.22), shade(th.ground, -0.42));
+      ctx.fillStyle = vgrad(b.y, b.y + b.h, shade(th.ground, 0.34), shade(th.ground, -0.44));
       ctx.fillRect(b.x, b.y, b.w, b.h);
       // 顶面受光带 + 高光细线
-      ctx.fillStyle = alpha(th.edge, 0.55);
+      ctx.fillStyle = alpha(th.edge, 0.8);
       ctx.fillRect(b.x, b.y, b.w, 4);
-      ctx.fillStyle = alpha(shade(th.edge, 0.45), 0.5);
+      ctx.fillStyle = alpha(shade(th.edge, 0.5), 0.65);
       ctx.fillRect(b.x, b.y, b.w, 1);
+      // 地面碎屑：确定性分布，保证跑道有材质而不脏
+      if (b.y === GROUND_Y) {
+        ctx.fillStyle = 'rgba(190,215,200,.07)';
+        for (let gx = b.x + 20; gx < b.x + b.w; gx += 37) {
+          const hy = hash01(gx);
+          ctx.fillRect(gx, b.y + 10 + hy * (b.h - 20), 6 + hy * 10, 2);
+        }
+      }
       // 边缘压暗，避免方块糊成一片
       ctx.strokeStyle = 'rgba(4,10,8,.5)';
       ctx.lineWidth = 2;
