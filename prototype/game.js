@@ -1,4 +1,6 @@
-/* 深绿回声 · 灰盒原型 v0.5
+/* 深绿回声 · 灰盒原型 v0.6
+ * v0.6：关卡数据化扩到两关（LEVELS + levelIndex），通关后可进入下一关；
+ *       最远进度按关卡分别存档，旧版只存总进度的存档自动迁移到第一关。
  * v0.5：新增暂停菜单与设置页、localStorage 存档、硬核难度（一击倒地 / 3 命）、
  *       手柄输入、菜单与动作音效补齐、粒子上限裁剪；首关数据抽成 LEVEL_1 并带自检。
  * v0.4：首关加入精英哨戒炮与改件三选一（三个 I 级候选 + 共生滤芯遗物），Boss 击破给 MK II；
@@ -42,6 +44,7 @@
     id: 'level-1',
     name: '第一关 · 苔原回收站',
     width: LEVEL_W,
+    hint: '向右推进 · 找到救援站',
     spawn: { x: 160, y: GROUND_Y },
     blocks: [
       { x: 0, y: GROUND_Y, w: LEVEL_W, h: 70 },                 // 地面
@@ -80,8 +83,9 @@
     arena: { cameraX: 2870, left: 3460, right: 4110 },
   };
 
-  const blocks = LEVEL_1.blocks;
-  const platforms = LEVEL_1.platforms;
+  // 碰撞与渲染都读这两个别名，切关时由 resetGame 重新指向当前关卡数据。
+  let blocks = LEVEL_1.blocks;
+  let platforms = LEVEL_1.platforms;
 
   // 关卡自检：实体不重叠、掉落不悬空、战场边界合理。坏数据要能直接报出来。
   function validateLevel(level) {
@@ -129,6 +133,64 @@
     if (!(arena.cameraX >= 0 && arena.cameraX <= width - W)) errors.push('战场镜头位置越界');
 
     return errors;
+  }
+
+  // 第二关（占位段）：地下轨道与排水渠，暂与第一关共用回响救援机。
+  const LEVEL_2 = {
+    id: 'level-2',
+    name: '第二关 · 积水运输线',
+    width: 4400,
+    hint: '向右推进 · 抵达运输线末端',
+    spawn: { x: 160, y: GROUND_Y },
+    blocks: [
+      { x: 0, y: GROUND_Y, w: 4400, h: 70 },                    // 地面
+      { x: 1100, y: 470, w: 260, h: 40 },                       // 隧道拱顶
+      { x: 1800, y: 580, w: 120, h: 70 },                       // 排水渠台阶
+      { x: 2300, y: 500, w: 200, h: 150 },                      // 货运电梯柱
+      { x: 2700, y: 560, w: 160, h: 90 },                       // 掩体
+      { x: 3200, y: 520, w: 220, h: 130 },                      // 装卸高台
+    ],
+    platforms: [
+      { x: 480, y: 540, w: 200, h: 18 },
+      { x: 820, y: 570, w: 150, h: 18 },
+      { x: 1500, y: 500, w: 220, h: 18 },
+      { x: 2450, y: 430, w: 200, h: 18 },
+      { x: 3020, y: 505, w: 150, h: 18 },
+    ],
+    enemies: [
+      { type: 'walker', x: 700, y: GROUND_Y, w: 70, h: 50, hp: 3, maxHp: 3 },
+      { type: 'spitter', x: 1200, y: 470, w: 64, h: 76, hp: 4, maxHp: 4, cd: 1.4, tele: 0 },
+      { type: 'walker', x: 1650, y: GROUND_Y, w: 70, h: 50, hp: 3, maxHp: 3 },
+      { type: 'turret', x: 2050, y: GROUND_Y, w: 54, h: 64, hp: 4, maxHp: 4, cd: 1.2, tele: 0, burstLeft: 0, burstCd: 0 },
+      { type: 'walker', x: 2520, y: GROUND_Y, w: 70, h: 50, hp: 3, maxHp: 3 },
+      { type: 'spitter', x: 2560, y: 430, w: 64, h: 76, hp: 4, maxHp: 4, cd: 1.6, tele: 0 },
+      { type: 'turret', elite: true, x: 3000, y: GROUND_Y, w: 54, h: 64, hp: 8, maxHp: 8, cd: 1.0, tele: 0, burstLeft: 0, burstCd: 0 },
+      { type: 'walker', x: 3420, y: GROUND_Y, w: 70, h: 50, hp: 3, maxHp: 3 },
+      { type: 'walker', x: 3540, y: GROUND_Y, w: 70, h: 50, hp: 3, maxHp: 3 },
+    ],
+    pickups: [
+      { x: 1400, y: GROUND_Y, type: 'ammo' },
+      { x: 2200, y: GROUND_Y, type: 'health' },
+      { x: 2960, y: GROUND_Y, type: 'cache' },
+      { x: 3560, y: GROUND_Y, type: 'health' },
+    ],
+    checkpoints: [
+      { x: 1750 },
+      { x: 3660 },
+    ],
+    arena: { cameraX: 3060, left: 3660, right: 4310 },
+  };
+
+  const LEVELS = [LEVEL_1, LEVEL_2];
+  let levelIndex = 0;
+
+  function currentLevel() {
+    return LEVELS[levelIndex];
+  }
+
+  function levelWidth() {
+    const lv = LEVELS[levelIndex];
+    return lv && typeof lv.width === 'number' ? lv.width : LEVEL_W;
   }
 
   const PLAYER = {
@@ -254,14 +316,14 @@
 
   // ---------- 存档（localStorage，缺失时静默降级） ----------
   const SAVE_KEY = 'dge.save.v1';
-  const SAVE_VERSION = 1;
+  const SAVE_VERSION = 2;
   let save = emptySave();
   let runFarthest = 0;
 
   function emptySave() {
     return {
       version: SAVE_VERSION,
-      progress: { farthest: 0, checkpoints: 0 },
+      progress: { farthest: 0, checkpoints: 0, level: 0, byLevel: {} },
       stats: { wins: 0, bestTime: 0, downs: 0 },
     };
   }
@@ -299,6 +361,8 @@
       progress: {
         farthest: Math.round(save.progress.farthest),
         checkpoints: save.progress.checkpoints,
+        level: save.progress.level,
+        byLevel: Object.assign({}, save.progress.byLevel),
       },
       stats: {
         wins: save.stats.wins,
@@ -343,8 +407,18 @@
     muted = typeof data.muted === 'boolean' ? data.muted : false;
 
     const p = data.progress && typeof data.progress === 'object' ? data.progress : {};
-    save.progress.farthest = numberOr(p.farthest, 0, 0, LEVEL_W);
+    save.progress.farthest = numberOr(p.farthest, 0, 0, 99999);
     save.progress.checkpoints = Math.round(numberOr(p.checkpoints, 0, 0, 99));
+    save.progress.level = Math.round(numberOr(p.level, 0, 0, LEVELS.length - 1));
+    const byLevel = p.byLevel && typeof p.byLevel === 'object' ? p.byLevel : {};
+    for (const id of Object.keys(byLevel)) {
+      const far = numberOr(byLevel[id], 0, 0, 99999);
+      if (far > 0) save.progress.byLevel[id] = far;
+    }
+    // 旧版只有 farthest 一个总进度，迁移到第一关。
+    if (Object.keys(save.progress.byLevel).length === 0 && save.progress.farthest > 0) {
+      save.progress.byLevel[LEVEL_1.id] = save.progress.farthest;
+    }
 
     const st = data.stats && typeof data.stats === 'object' ? data.stats : {};
     save.stats.wins = Math.round(numberOr(st.wins, 0, 0, 9999));
@@ -358,18 +432,31 @@
   }
 
   function saveSummary() {
-    const pct = Math.round((save.progress.farthest / LEVEL_W) * 100);
+    const at = clamp(Math.round(save.progress.level), 0, LEVELS.length - 1);
+    const lv = LEVELS[at];
+    const far = save.progress.byLevel[lv.id] || 0;
+    const pct = lv.width > 0 ? Math.round((far / lv.width) * 100) : 0;
     const best = save.stats.bestTime > 0
       ? Math.floor(save.stats.bestTime / 60) + ':' + String(Math.floor(save.stats.bestTime % 60)).padStart(2, '0')
       : '--';
-    return '最远 ' + pct + '%　通关 ' + save.stats.wins + ' 次　最佳 ' + best + '　累计倒地 ' + save.stats.downs + ' 次';
+    return '最远 第 ' + (at + 1) + ' 关 ' + pct + '%　通关 ' + save.stats.wins + ' 次　最佳 ' + best
+      + '　累计倒地 ' + save.stats.downs + ' 次';
+  }
+
+  // 最远进度按关卡分别记，level 记录已到达过的最高关。
+  function recordProgress() {
+    const lv = currentLevel();
+    const far = Math.round(runFarthest);
+    if (far > (save.progress.byLevel[lv.id] || 0)) save.progress.byLevel[lv.id] = far;
+    save.progress.farthest = Math.max(save.progress.farthest, far);
+    save.progress.level = Math.max(save.progress.level, levelIndex);
   }
 
   // 通关统计只在该局第一次进入结算时记一次。
   function recordWin() {
     save.stats.wins += 1;
     save.stats.bestTime = save.stats.bestTime > 0 ? Math.min(save.stats.bestTime, elapsed) : elapsed;
-    save.progress.farthest = Math.max(save.progress.farthest, Math.round(runFarthest));
+    recordProgress();
     saveGame();
   }
 
@@ -588,8 +675,11 @@
   }
 
   function resetGame() {
+    const level = currentLevel();
+    blocks = level.blocks;
+    platforms = level.platforms;
     player = {
-      x: LEVEL_1.spawn.x, y: LEVEL_1.spawn.y, vx: 0, vy: 0, w: PLAYER.w, h: PLAYER.hStand,
+      x: level.spawn.x, y: level.spawn.y, vx: 0, vy: 0, w: PLAYER.w, h: PLAYER.hStand,
       stance: 'stand', facing: 1, onGround: false, coyote: 0,
       hp: 5, maxHp: 5, invuln: 0, fireCd: 0, rollTime: 0, rollCd: 0,
       rollDir: 1, stanceCd: 0, preStance: 'stand', muzzle: 0,
@@ -598,14 +688,14 @@
     enemies = makeEnemies();
     bullets = [];
     particles = [];
-    pickups = LEVEL_1.pickups.map(p => Object.assign({ taken: false }, p));
-    checkpoints = LEVEL_1.checkpoints.map(c => ({ x: c.x, active: false }));
+    pickups = level.pickups.map(p => Object.assign({ taken: false }, p));
+    checkpoints = level.checkpoints.map(c => ({ x: c.x, active: false }));
     bossArena = {
       active: false,
       cleared: false,
-      cameraX: LEVEL_1.arena.cameraX,
-      left: LEVEL_1.arena.left,
-      right: LEVEL_1.arena.right,
+      cameraX: level.arena.cameraX,
+      left: level.arena.left,
+      right: level.arena.right,
     };
     boss = null;
     beams = [];
@@ -640,7 +730,25 @@
   }
 
   function makeEnemies() {
-    return LEVEL_1.enemies.map(def => Object.assign({ flash: 0, dead: false }, def));
+    return currentLevel().enemies.map(def => Object.assign({ flash: 0, dead: false }, def));
+  }
+
+  // 切关与推进：关卡数据、出生点、战场都跟着 levelIndex 走。
+  function loadLevel(index) {
+    levelIndex = clamp(Math.round(index), 0, LEVELS.length - 1);
+    resetGame();
+    showToast('关卡 ' + (levelIndex + 1) + ' · ' + currentLevel().name);
+    return levelIndex;
+  }
+
+  function advanceLevel() {
+    if (levelIndex >= LEVELS.length - 1) {
+      resetGame();
+      state = 'title';
+      return false;
+    }
+    loadLevel(levelIndex + 1);
+    return true;
   }
 
   // ---------- 首关 Boss ----------
@@ -657,7 +765,7 @@
 
   function spawnBoss() {
     boss = {
-      type: 'boss', x: 3980, y: GROUND_Y, w: 170, h: 230,
+      type: 'boss', x: bossArena.right - 130, y: GROUND_Y, w: 170, h: 230,
       hp: 100, maxHp: 100, flash: 0, dead: false,
       phase: 1, action: 'idle', actionT: 1.4, patternIndex: 0, bob: 0,
       intro: 2.0, stagger: 0, vulnerable: 0,
@@ -1512,7 +1620,7 @@
       }
     }
 
-    p.x = clamp(p.x, 30, LEVEL_W - 30);
+    p.x = clamp(p.x, 30, levelWidth() - 30);
     if (bossArena.active && !bossArena.cleared) {
       p.x = clamp(p.x, bossArena.left, bossArena.right);
     }
@@ -1600,7 +1708,7 @@
         ammo = Math.max(ammo, 8);
         showToast('检查点已激活 · 生命与弹药补满');
         sfx('checkpoint');
-        save.progress.farthest = Math.max(save.progress.farthest, Math.round(runFarthest));
+        recordProgress();
         save.progress.checkpoints = Math.max(save.progress.checkpoints, checkpoints.filter(c => c.active).length);
         saveGame();
         burst(cp.x, GROUND_Y - 70, '#e8843c', 18, 180);
@@ -1610,7 +1718,7 @@
     updateHints();
 
     // Boss 战场触发
-    if (!bossArena.active && p.x > 3440) {
+    if (!bossArena.active && p.x > currentLevel().arena.left - 20) {
       bossArena.active = true;
       bossArena.cleared = false;
       spawnBoss();
@@ -1655,7 +1763,7 @@
     if (bossArena.active && !bossArena.cleared) {
       camera.x = lerp(camera.x, bossArena.cameraX, Math.min(1, dt * 5));
     } else {
-      const tx = clamp(p.x - W * 0.42, 0, LEVEL_W - W);
+      const tx = clamp(p.x - W * 0.42, 0, levelWidth() - W);
       camera.x = lerp(camera.x, tx, Math.min(1, dt * 6));
     }
   }
@@ -1687,7 +1795,7 @@
       b.y += b.vy * dt;
       b.vy += b.grav * dt;
 
-      if (b.life <= 0 || b.x < -80 || b.x > LEVEL_W + 80 || b.y > H + 120) {
+      if (b.life <= 0 || b.x < -80 || b.x > levelWidth() + 80 || b.y > H + 120) {
         b.dead = true;
         continue;
       }
@@ -2498,7 +2606,8 @@
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(233,229,217,.55)';
     ctx.font = '600 15px "PingFang SC", sans-serif';
-    ctx.fillText(bossArena.active && !bossArena.cleared ? '击败回响救援机' : '向右推进 · 找到救援站', W / 2, 34);
+    const lv = currentLevel();
+    ctx.fillText(lv.name + ' · ' + (bossArena.active && !bossArena.cleared ? '击败回响救援机' : lv.hint), W / 2, 34);
 
     // Boss 血条
     if (bossArena.active && !bossArena.cleared && boss && !boss.dead) {
@@ -2753,10 +2862,10 @@
       ctx.fillText('深绿回声', W / 2, 250);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.5', W / 2, 292);
+      ctx.fillText('灰盒可玩原型 v0.6', W / 2, 292);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
-      ctx.fillText('第一关完整段落：跑图、检查点、改件三选一、两阶段 Boss', W / 2, 348);
+      ctx.fillText('两关段落：跑图、检查点、改件三选一、两阶段 Boss', W / 2, 348);
       if (hasSaveRecord()) {
         ctx.fillStyle = '#a9eee3';
         ctx.font = '600 14px "PingFang SC", sans-serif';
@@ -2812,7 +2921,7 @@
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('用时 ' + Math.floor(elapsed / 60) + ' 分 ' + Math.floor(elapsed % 60) + ' 秒　倒地 ' + deaths + ' 次　最远 '
-        + Math.round((runFarthest / LEVEL_W) * 100) + '%', W / 2, 356);
+        + Math.round((runFarthest / levelWidth()) * 100) + '%', W / 2, 356);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 17px "PingFang SC", sans-serif';
       ctx.fillText('点击屏幕 / 按 R 重新开始　Esc 回到标题', W / 2, 440);
@@ -2820,21 +2929,23 @@
     }
 
     if (state === 'win') {
+      const last = levelIndex >= LEVELS.length - 1;
       ctx.fillStyle = 'rgba(8,16,13,.82)';
       ctx.fillRect(0, 0, W, H);
       ctx.textAlign = 'center';
       ctx.fillStyle = '#a9eee3';
       ctx.font = '700 46px "PingFang SC", sans-serif';
-      ctx.fillText('关卡完成', W / 2, 260);
+      ctx.fillText(last ? '战役段落完成' : '关卡完成', W / 2, 260);
       ctx.fillStyle = '#e9e5d9';
       ctx.font = '18px "PingFang SC", sans-serif';
-      ctx.fillText('回响救援机已沉默，信号中断解除', W / 2, 306);
+      ctx.fillText(currentLevel().name + ' · 回响救援机已沉默', W / 2, 306);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('用时 ' + Math.floor(elapsed / 60) + ' 分 ' + Math.floor(elapsed % 60) + ' 秒　倒地 ' + deaths + ' 次', W / 2, 352);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 17px "PingFang SC", sans-serif';
-      ctx.fillText('点击屏幕 / 按 R 重新开始', W / 2, 440);
+      ctx.fillText(last ? '点击屏幕 / 按 Enter 回到标题　R 重玩本关'
+        : '点击屏幕 / 按 Enter 进入下一关　R 重玩本关', W / 2, 440);
       return;
     }
 
@@ -2972,7 +3083,7 @@
       return;
     }
     if (state === 'gameover') { resetGame(); return; }
-    if (state === 'win') { resetGame(); return; }
+    if (state === 'win') { advanceLevel(); return; }
     if (state === 'dead') { respawn(); return; }
     if (state === 'pause') {
       for (let i = 0; i < PAUSE_ITEMS.length; i += 1) {
@@ -3094,7 +3205,10 @@
       if (e.code === 'KeyT') { rerollReward(); return; }
       return;
     }
-    if (state === 'win') return;
+    if (state === 'win') {
+      if (e.code === 'Enter' || e.code === 'NumpadEnter') advanceLevel();
+      return;
+    }
     if (e.code === 'KeyP') {
       if (state === 'play') openPause();
       else if (state === 'pause') state = 'play';
@@ -3114,7 +3228,7 @@
       openReward();
     }
     if (e.code === 'KeyB' && !e.repeat && state === 'play') {
-      player.x = 3450;
+      player.x = currentLevel().arena.left - 10;
       player.y = GROUND_Y;
       player.vx = 0;
       player.vy = 0;
@@ -3171,6 +3285,7 @@
     openPause, movePause, activatePause, openSettings, moveSettings, adjustSetting, activateSettings,
     settingsValue, volumeGain, shakeOffset, layoutTouch,
     saveGame, loadSave, saveSummary, hasSaveRecord, cycleDifficulty, isHardcore,
+    loadLevel, advanceLevel,
     padSnapshot, pollGamepad, burst, validateLevel,
     drawWorld, drawHUD, drawOverlay,
     get state() { return state; },
@@ -3218,6 +3333,9 @@
     get maxParticles() { return MAX_PARTICLES; },
     get maxBullets() { return MAX_BULLETS; },
     get level1() { return LEVEL_1; },
+    get levels() { return LEVELS; },
+    get level() { return currentLevel(); },
+    get levelIndex() { return levelIndex; },
   };
 
   // 初始化

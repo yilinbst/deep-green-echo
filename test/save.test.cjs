@@ -32,10 +32,10 @@ test('首次启动没有存档时用默认设置，写档结构完整', () => {
 
   assert.equal(api.saveGame(), true);
   const raw = readRaw(api);
-  assert.equal(raw.version, 1);
+  assert.equal(raw.version, 2);
   assert.deepEqual(raw.settings, { volume: 4, shake: 1, flash: true, touchLayout: 'right', difficulty: 'normal' });
   assert.equal(raw.muted, false);
-  assert.deepEqual(raw.progress, { farthest: 0, checkpoints: 0 });
+  assert.deepEqual(raw.progress, { farthest: 0, checkpoints: 0, level: 0, byLevel: {} });
   assert.deepEqual(raw.stats, { wins: 0, bestTime: 0, downs: 0 });
 });
 
