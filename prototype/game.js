@@ -1,4 +1,7 @@
-/* 深绿回声 · 灰盒原型 v0.23
+/* 深绿回声 · 灰盒原型 v0.24
+ * v0.24：位图场景层（L3）——六关各一张手绘感背景（共 3.7 MB），按每关标定高度铺满、随镜头低倍率视差，
+ *        叠加统一色调（soft-light）、细颗粒、青绿暗角与地面植被接缝；标题页也用第一关背景压暗作底；
+ *        主角位图补跑动起伏与前倾，背景就绪时自动隐藏程序化远景/灌木，图片缺失仍回退程序化。
  * v0.23：位图主角验证（L1）——新增一张同风格立绘 assets/hero-stand.jpg，运行时洋红抠底并裁到人物包围盒，
  *        站立 / 下蹲改由位图绘制（翻滚与卧倒仍用程序化），`Y` 在两种画法间 A/B 切换；
  *        图片缺失或测试环境无 DOM 时自动退回程序化，判定盒与数值完全不变。
@@ -4124,6 +4127,70 @@
     return THEMES[currentLevel().id] || THEMES['level-1'];
   }
 
+  // ---------- 位图场景层（L3） ----------
+  // 每关一张手绘感背景，按“地平线落在脚边”的比例缩放，并随镜头做低倍率视差；
+  // 图片没加载成功时，drawBackground 仍然走原来的程序化远景。
+  const BACKDROPS = {
+    'level-1': { src: 'assets/bg-level1.jpg', fit: 800 },
+    'level-2': { src: 'assets/bg-level2b.jpg', fit: 820 },
+    'level-3': { src: 'assets/bg-level3.jpg', fit: 860 },
+    'level-4': { src: 'assets/bg-level4.jpg', fit: 765 },
+    'level-5': { src: 'assets/bg-level5.jpg', fit: 760 },
+    'level-6': { src: 'assets/bg-level6.jpg', fit: 810 },
+  };
+  const sceneArt = {};
+
+  function loadSceneArt() {
+    if (typeof Image !== 'function' || typeof document === 'undefined') return;
+    Object.keys(BACKDROPS).forEach(id => {
+      const img = new Image();
+      img.onload = () => { sceneArt[id] = img; };
+      img.src = BACKDROPS[id].src;
+    });
+  }
+
+  function artPresent() {
+    return !!sceneArt[currentLevel().id];
+  }
+
+  function drawBackdropArt(img, cfg, th) {
+    // 按每关标定的成片高度铺满画面：地标落在脚边，图的下沿被地面方块盖住
+    const dh = cfg.fit;
+    const dw = dh * (img.width / img.height);
+    const span = Math.max(1, levelWidth() - W);
+    const room = Math.max(0, dw - W);
+    const pan = clamp((camera.x / span) * room, 0, room);
+    ctx.drawImage(img, -pan, 0, dw, dh);
+    // 地面接缝：靠近脚边压一层主题底色，避免图里的前景家具直接切在脚边
+    const blend = ctx.createLinearGradient(0, GROUND_Y - 92, 0, GROUND_Y + 6);
+    blend.addColorStop(0, alpha(th.bottom, 0));
+    blend.addColorStop(1, alpha(th.bottom, 0.3));
+    ctx.fillStyle = blend;
+    ctx.fillRect(0, GROUND_Y - 92, W, 98);
+  }
+
+  // 统一色调与颗粒：让位图背景、程序化方块和主角看起来在同一条胶片上
+  function drawFilm() {
+    if (state === 'title') return;
+    const th = currentTheme();
+    ctx.save();
+    try { ctx.globalCompositeOperation = 'soft-light'; } catch (err) { /* 旧浏览器忽略 */ }
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, th.bright ? 'rgba(120,232,216,.09)' : 'rgba(96,190,178,.16)');
+    g.addColorStop(1, th.bright ? 'rgba(12,44,36,.2)' : 'rgba(8,26,34,.34)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+    // 细颗粒：数量压得很低，只负责打散大色块
+    ctx.save();
+    ctx.globalAlpha = 0.05;
+    ctx.fillStyle = '#ffffff';
+    for (let i = 0; i < 64; i += 1) {
+      ctx.fillRect(hash01(i * 1.7 + Math.floor(elapsed * 60)) * W, hash01(i * 3.1 + Math.floor(elapsed * 60) * 0.7) * H, 1, 1);
+    }
+    ctx.restore();
+  }
+
   function drawBackground() {
     const th = currentTheme();
     const g = ctx.createLinearGradient(0, 0, 0, H);
@@ -4152,6 +4219,11 @@
     }
     ctx.restore();
 
+    const artCfg = BACKDROPS[currentLevel().id];
+    const art = artCfg ? sceneArt[currentLevel().id] : null;
+    if (art) drawBackdropArt(art, artCfg, th);
+
+    if (!art) {
     // 远山：山体压暗，山脊单独描一条受光线
     const off1 = -(camera.x * 0.12) % 900;
     for (let i = -1; i < 4; i++) {
@@ -4249,13 +4321,16 @@
       }
     }
 
-    // 雾气：三层缓慢漂移的半透明带，把远近层融合到一起
+    }
+
+    // 雾气：三层缓慢漂移的半透明带，把远近层融合到一起；已有位图背景时只留薄薄一层
     const fogRgb = th.fog || '140,200,180';
-    for (let i = 0; i < 3; i += 1) {
+    const fogLayers = art ? 1 : 3;
+    for (let i = 0; i < fogLayers; i += 1) {
       const drift = ((elapsed * (5 + i * 3) + i * 300 - camera.x * (0.08 + i * 0.05)) % (W + 400)) - 200;
       const fy = 430 + i * 70 + Math.sin(elapsed * 0.4 + i) * 8;
       const fg = ctx.createLinearGradient(drift - 260, 0, drift + 460, 0);
-      const fa = (th.bright ? 0.1 : 0.05) + i * 0.018;
+      const fa = art ? 0.05 : (th.bright ? 0.1 : 0.05) + i * 0.018;
       fg.addColorStop(0, 'rgba(' + fogRgb + ',0)');
       fg.addColorStop(0.5, 'rgba(' + fogRgb + ',' + fa.toFixed(3) + ')');
       fg.addColorStop(1, 'rgba(' + fogRgb + ',0)');
@@ -4265,7 +4340,7 @@
 
     // 近景树影：只保留剪影，避免抢主体的对比度
     const off3 = -(camera.x * 0.55) % 520;
-    if (th.bright) {
+    if (!art && th.bright) {
       // 白昼关：近景换成阔叶灌木，不用针叶树尖，贴近参考图的植被感
       for (let i = -1; i < 5; i += 1) {
         const bx = off3 + i * 520;
@@ -4278,7 +4353,7 @@
           ctx.fill();
         }
       }
-    } else {
+    } else if (!art) {
       ctx.fillStyle = shade(th.near, -0.55);
       for (let i = -1; i < 5; i++) {
         const bx = off3 + i * 520;
@@ -4548,8 +4623,26 @@
         ctx.fillStyle = 'rgba(4,10,8,.34)';
         ctx.fillRect(b.x + 8, b.y + b.h, Math.max(0, b.w - 16), 14);
       }
-      ctx.fillStyle = vgrad(b.y, b.y + b.h, shade(th.ground, 0.34), shade(th.ground, -0.44));
+      ctx.fillStyle = vgrad(b.y, b.y + b.h, shade(th.ground, 0.42), shade(th.ground, -0.34));
       ctx.fillRect(b.x, b.y, b.w, b.h);
+      // 石面斑驳：确定性椭圆斑块，让大色块有“被风化过”的层次
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(b.x, b.y, b.w, b.h);
+      ctx.clip();
+      for (let mi = 0; mi < Math.max(4, Math.floor(b.w / 46)); mi += 1) {
+        const mx = b.x + hash01(b.x * 0.7 + mi * 3.1) * b.w;
+        const my = b.y + hash01(b.x * 1.3 + mi * 5.7) * b.h;
+        const mr = 10 + hash01(b.x + mi * 7.7) * 22;
+        ctx.fillStyle = alpha(shade(th.ground, mi % 2 ? 0.22 : -0.3), 0.16);
+        ctx.beginPath();
+        ctx.ellipse(mx, my, mr, mr * 0.5, hash01(mi + b.x) * 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+      // 底部接触阴影
+      ctx.fillStyle = 'rgba(6,16,12,.26)';
+      ctx.fillRect(b.x, b.y + b.h - 7, b.w, 7);
       // 顶面受光带 + 高光细线
       ctx.fillStyle = alpha(th.edge, 0.8);
       ctx.fillRect(b.x, b.y, b.w, 4);
@@ -4600,6 +4693,31 @@
       }
     }
 
+    // 有背景图时，地面接缝再压一层不规则植被与草叶，遮住方块和画面之间的直线切口
+    if (artPresent() && th.bright) {
+      const left = camera.x - 80;
+      for (let gx = Math.floor(left / 84) * 84; gx < left + W + 160; gx += 84) {
+        const hh = 10 + hash01(gx) * 16;
+        const ww = 52 + hash01(gx + 7) * 46;
+        ctx.fillStyle = 'rgba(26,64,52,.5)';
+        ctx.beginPath();
+        ctx.moveTo(gx - ww / 2, GROUND_Y + 2);
+        ctx.quadraticCurveTo(gx - ww * 0.2, GROUND_Y - hh, gx, GROUND_Y - hh * 0.7);
+        ctx.quadraticCurveTo(gx + ww * 0.25, GROUND_Y - hh * 1.1, gx + ww / 2, GROUND_Y + 2);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.strokeStyle = 'rgba(40,92,74,.55)';
+      ctx.lineWidth = 2;
+      for (let gx = Math.floor(left / 26) * 26; gx < left + W + 60; gx += 26) {
+        const hh = 8 + hash01(gx * 1.3) * 14;
+        ctx.beginPath();
+        ctx.moveTo(gx, GROUND_Y + 2);
+        ctx.quadraticCurveTo(gx + 2, GROUND_Y - hh * 0.6, gx + (hash01(gx) - 0.5) * 12, GROUND_Y - hh);
+        ctx.stroke();
+      }
+    }
+
     // 低矮通道警示
     ctx.fillStyle = 'rgba(232,176,74,.18)';
     ctx.fillRect(900, 528, 250, 8);
@@ -4613,7 +4731,7 @@
       // 平台在地面上的投影
       ctx.fillStyle = 'rgba(4,10,8,.26)';
       ctx.fillRect(p.x + 10, GROUND_Y + 2, Math.max(0, p.w - 20), 10);
-      ctx.fillStyle = vgrad(p.y + pj, p.y + pj + p.h, '#59736a', '#22322b');
+      ctx.fillStyle = vgrad(p.y + pj, p.y + pj + p.h, th.bright ? '#a9bcb1' : '#59736a', th.bright ? '#40534c' : '#22322b');
       ctx.fillRect(p.x, p.y + pj, p.w, p.h);
       ctx.fillStyle = alpha(th.edge, 0.75);
       ctx.fillRect(p.x, p.y + pj, p.w, 3);
@@ -4631,6 +4749,17 @@
         ctx.beginPath();
         ctx.arc(x, p.y + pj + 7, 1.6, 0, Math.PI * 2);
         ctx.fill();
+      }
+      if (th.bright) {
+        ctx.fillStyle = 'rgba(52,118,98,.55)';
+        for (let gx = p.x + 10; gx < p.x + p.w - 6; gx += 40) {
+          const hh = 3 + hash01(gx) * 5;
+          ctx.beginPath();
+          ctx.moveTo(gx - 5, p.y + pj + 1);
+          ctx.quadraticCurveTo(gx, p.y + pj - hh, gx + 5, p.y + pj + 1);
+          ctx.closePath();
+          ctx.fill();
+        }
       }
       if (p.move) {
         const blink = 0.55 + Math.sin(elapsed * 6) * 0.35;
@@ -6381,10 +6510,15 @@
     // 立绘已裁到人物边界：站立时略高于碰撞盒，下蹲时压扁到蹲姿高度
     const h = p.stance === 'crouch' ? p.h * 0.84 : p.h * 1.04;
     const w = h * (img.width / img.height);
+    // 跑动时轻微上下起伏与前倾，弥补单帧立绘的动作缺失
+    const run = clamp(Math.abs(p.vx) / 320, 0, 1);
+    const bob = p.onGround ? Math.sin(elapsed * 15) * 1.7 * run : 0;
+    const lean = clamp(p.vx / 900, -0.09, 0.09) + (p.onGround ? 0 : clamp(p.vy / 2600, -0.05, 0.05));
     // 枪口让包围盒偏右，锚点往左收一点，人物才站在判定盒中间
     const ax = w * 0.42;
     ctx.save();
-    ctx.translate(p.x, p.y);
+    ctx.translate(p.x, p.y + bob);
+    ctx.rotate(lean);
     ctx.scale(p.facing, 1);
     ctx.drawImage(img, -ax, -h, w, h);
     if (p.muzzle > 0) {
@@ -7021,10 +7155,16 @@
   // 标题页背景：呼吸光斑、扫描线与上飘的信号尘，让静态排版看起来是“活的”。
   function drawTitleBackdrop() {
     const th = currentTheme();
+    const art = sceneArt['level-1'];
+    if (art) {
+      const dh = H * 1.08;
+      const dw = dh * (art.width / art.height);
+      ctx.drawImage(art, (W - dw) * 0.5, -H * 0.04, dw, dh);
+    }
     const g = ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, 'rgba(6,14,11,.92)');
-    g.addColorStop(0.6, 'rgba(8,16,13,.86)');
-    g.addColorStop(1, 'rgba(4,9,7,.96)');
+    g.addColorStop(0, art ? 'rgba(6,14,11,.55)' : 'rgba(6,14,11,.92)');
+    g.addColorStop(0.6, art ? 'rgba(8,16,13,.7)' : 'rgba(8,16,13,.86)');
+    g.addColorStop(1, art ? 'rgba(4,9,7,.88)' : 'rgba(4,9,7,.96)');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
 
@@ -7092,7 +7232,7 @@
       ctx.fillRect(W / 2 - lineW / 2, 208, lineW, 2);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.23', W / 2, 238);
+      ctx.fillText('灰盒可玩原型 v0.24', W / 2, 238);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('三年前，一支救援队在禁区失联；白塔封锁了整片区域。', W / 2, 288);
@@ -7478,6 +7618,7 @@
     ctx.restore();
     ctx.restore();
     drawVignette();
+    drawFilm();
     drawHUD();
     drawOverlay();
     drawCinema();
@@ -7879,6 +8020,8 @@
     get level() { return currentLevel(); },
     get levelIndex() { return levelIndex; },
     get heroArt() { return heroArt; },
+    get sceneArt() { return sceneArt; },
+    get backdrops() { return BACKDROPS; },
     get heroArtOn() { return heroArtOn; },
     set heroArtOn(v) { heroArtOn = !!v; },
   };
@@ -7888,6 +8031,7 @@
   layoutTouch();
   applyVolume();
   loadHeroArt();
+  loadSceneArt();
   resetGame();
   state = 'title';
   requestAnimationFrame(frame);
