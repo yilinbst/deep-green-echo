@@ -34,21 +34,99 @@
   }
 
   // ---------- 关卡 ----------
-  const blocks = [
-    { x: 0, y: GROUND_Y, w: LEVEL_W, h: 70 },                 // 地面
-    { x: 900, y: 500, w: 250, h: 45 },                        // 低矮通道顶
-    { x: 1250, y: 470, w: 250, h: 180 },                      // 高台
-    { x: 1600, y: 600, w: 100, h: 50 },                       // 台阶 1
-    { x: 1700, y: 550, w: 100, h: 100 },                      // 台阶 2
-    { x: 2500, y: 560, w: 180, h: 90 },                       // 掩体
-  ];
+  // 首关数据全部集中在 LEVEL_1，validateLevel() 负责自检；渲染与逻辑只读这份数据。
+  const LEVEL_1 = {
+    id: 'level-1',
+    name: '第一关 · 苔原回收站',
+    width: LEVEL_W,
+    spawn: { x: 160, y: GROUND_Y },
+    blocks: [
+      { x: 0, y: GROUND_Y, w: LEVEL_W, h: 70 },                 // 地面
+      { x: 900, y: 500, w: 250, h: 45 },                        // 低矮通道顶
+      { x: 1250, y: 470, w: 250, h: 180 },                      // 高台
+      { x: 1600, y: 600, w: 100, h: 50 },                       // 台阶 1
+      { x: 1700, y: 550, w: 100, h: 100 },                      // 台阶 2
+      { x: 2500, y: 560, w: 180, h: 90 },                       // 掩体
+    ],
+    platforms: [
+      { x: 380, y: 520, w: 240, h: 18 },
+      { x: 700, y: 560, w: 160, h: 18 },
+      { x: 2100, y: 480, w: 250, h: 18 },
+      { x: 3000, y: 520, w: 220, h: 18 },
+    ],
+    enemies: [
+      { type: 'walker', x: 620, y: GROUND_Y, w: 70, h: 50, hp: 3, maxHp: 3 },
+      { type: 'walker', x: 1010, y: GROUND_Y, w: 70, h: 50, hp: 3, maxHp: 3 },
+      { type: 'spitter', x: 1375, y: 470, w: 64, h: 76, hp: 4, maxHp: 4, cd: 1.2, tele: 0 },
+      { type: 'walker', x: 1900, y: GROUND_Y, w: 70, h: 50, hp: 3, maxHp: 3 },
+      { type: 'spitter', x: 2225, y: 480, w: 64, h: 76, hp: 4, maxHp: 4, cd: 1.8, tele: 0 },
+      { type: 'walker', x: 2720, y: GROUND_Y, w: 70, h: 50, hp: 3, maxHp: 3 },
+      { type: 'turret', elite: true, x: 2900, y: GROUND_Y, w: 54, h: 64, hp: 8, maxHp: 8, cd: 1.0, tele: 0, burstLeft: 0, burstCd: 0 },
+      { type: 'walker', x: 3180, y: GROUND_Y, w: 70, h: 50, hp: 3, maxHp: 3 },
+    ],
+    pickups: [
+      { x: 1500, y: GROUND_Y, type: 'ammo' },
+      { x: 2400, y: GROUND_Y, type: 'health' },
+      { x: 3320, y: GROUND_Y, type: 'cache' },
+      { x: 3680, y: GROUND_Y, type: 'health' },
+    ],
+    checkpoints: [
+      { x: 1650 },
+      { x: 3460 },
+    ],
+    arena: { cameraX: 2870, left: 3460, right: 4110 },
+  };
 
-  const platforms = [
-    { x: 380, y: 520, w: 240, h: 18 },
-    { x: 700, y: 560, w: 160, h: 18 },
-    { x: 2100, y: 480, w: 250, h: 18 },
-    { x: 3000, y: 520, w: 220, h: 18 },
-  ];
+  const blocks = LEVEL_1.blocks;
+  const platforms = LEVEL_1.platforms;
+
+  // 关卡自检：实体不重叠、掉落不悬空、战场边界合理。坏数据要能直接报出来。
+  function validateLevel(level) {
+    const errors = [];
+    if (!level || typeof level !== 'object') return ['关卡数据缺失'];
+
+    const width = typeof level.width === 'number' ? level.width : LEVEL_W;
+    const blockList = level.blocks || [];
+    const platformList = level.platforms || [];
+    const solids = blockList.concat(platformList);
+
+    blockList.forEach((b, i) => {
+      if (!(b.w > 0 && b.h > 0)) errors.push('方块 ' + i + ' 尺寸非法');
+      if (b.x < 0 || b.x + b.w > width + 1) errors.push('方块 ' + i + ' 超出关卡宽度');
+    });
+    platformList.forEach((p, i) => {
+      if (!(p.w > 0 && p.h > 0)) errors.push('平台 ' + i + ' 尺寸非法');
+    });
+    for (let i = 0; i < solids.length; i += 1) {
+      for (let j = i + 1; j < solids.length; j += 1) {
+        if (overlapBox(solids[i], solids[j])) errors.push('实体 ' + i + ' 与 ' + j + ' 重叠');
+      }
+    }
+
+    const surfaces = solids.map(s => ({ x: s.x, y: s.y, w: s.w }));
+    const supported = (x, y) => surfaces.some(s => Math.abs(s.y - y) <= 2 && x >= s.x - 1 && x <= s.x + s.w + 1);
+
+    (level.pickups || []).forEach((p, i) => {
+      if (!supported(p.x, p.y)) errors.push('拾取物 ' + i + ' 悬空（' + p.x + ', ' + p.y + '）');
+    });
+    (level.checkpoints || []).forEach((c, i) => {
+      const y = c.y === undefined ? GROUND_Y : c.y;
+      if (!supported(c.x, y)) errors.push('检查点 ' + i + ' 悬空（' + c.x + '）');
+    });
+    (level.enemies || []).forEach((e, i) => {
+      if (!supported(e.x, e.y)) errors.push('敌人 ' + i + ' 悬空（' + e.type + ' @' + e.x + '）');
+    });
+
+    const spawn = level.spawn || {};
+    if (!supported(spawn.x, spawn.y)) errors.push('出生点不在可行走面上');
+
+    const arena = level.arena || {};
+    if (!(arena.left < arena.right)) errors.push('战场左右边界颠倒');
+    if (arena.left < 0 || arena.right > width) errors.push('战场超出关卡宽度');
+    if (!(arena.cameraX >= 0 && arena.cameraX <= width - W)) errors.push('战场镜头位置越界');
+
+    return errors;
+  }
 
   const PLAYER = {
     w: 50,
@@ -508,7 +586,7 @@
 
   function resetGame() {
     player = {
-      x: 160, y: GROUND_Y, vx: 0, vy: 0, w: PLAYER.w, h: PLAYER.hStand,
+      x: LEVEL_1.spawn.x, y: LEVEL_1.spawn.y, vx: 0, vy: 0, w: PLAYER.w, h: PLAYER.hStand,
       stance: 'stand', facing: 1, onGround: false, coyote: 0,
       hp: 5, maxHp: 5, invuln: 0, fireCd: 0, rollTime: 0, rollCd: 0,
       rollDir: 1, stanceCd: 0, preStance: 'stand', muzzle: 0,
@@ -517,17 +595,15 @@
     enemies = makeEnemies();
     bullets = [];
     particles = [];
-    pickups = [
-      { x: 1500, y: GROUND_Y, type: 'ammo', taken: false },
-      { x: 2400, y: GROUND_Y, type: 'health', taken: false },
-      { x: 3320, y: GROUND_Y, type: 'cache', taken: false },
-      { x: 3680, y: GROUND_Y, type: 'health', taken: false },
-    ];
-    checkpoints = [
-      { x: 1650, active: false },
-      { x: 3460, active: false },
-    ];
-    bossArena = { active: false, cleared: false, cameraX: 2870, left: 3460, right: 4110 };
+    pickups = LEVEL_1.pickups.map(p => Object.assign({ taken: false }, p));
+    checkpoints = LEVEL_1.checkpoints.map(c => ({ x: c.x, active: false }));
+    bossArena = {
+      active: false,
+      cleared: false,
+      cameraX: LEVEL_1.arena.cameraX,
+      left: LEVEL_1.arena.left,
+      right: LEVEL_1.arena.right,
+    };
     boss = null;
     beams = [];
     hazards = [];
@@ -561,16 +637,7 @@
   }
 
   function makeEnemies() {
-    return [
-      { type: 'walker', x: 620, y: GROUND_Y, w: 70, h: 50, hp: 3, maxHp: 3, flash: 0, dead: false },
-      { type: 'walker', x: 1010, y: GROUND_Y, w: 70, h: 50, hp: 3, maxHp: 3, flash: 0, dead: false },
-      { type: 'spitter', x: 1375, y: 470, w: 64, h: 76, hp: 4, maxHp: 4, flash: 0, dead: false, cd: 1.2, tele: 0 },
-      { type: 'walker', x: 1900, y: GROUND_Y, w: 70, h: 50, hp: 3, maxHp: 3, flash: 0, dead: false },
-      { type: 'spitter', x: 2225, y: 480, w: 64, h: 76, hp: 4, maxHp: 4, flash: 0, dead: false, cd: 1.8, tele: 0 },
-      { type: 'walker', x: 2720, y: GROUND_Y, w: 70, h: 50, hp: 3, maxHp: 3, flash: 0, dead: false },
-      { type: 'turret', elite: true, x: 2900, y: GROUND_Y, w: 54, h: 64, hp: 8, maxHp: 8, flash: 0, dead: false, cd: 1.0, tele: 0, burstLeft: 0, burstCd: 0 },
-      { type: 'walker', x: 3180, y: GROUND_Y, w: 70, h: 50, hp: 3, maxHp: 3, flash: 0, dead: false },
-    ];
+    return LEVEL_1.enemies.map(def => Object.assign({ flash: 0, dead: false }, def));
   }
 
   // ---------- 首关 Boss ----------
@@ -1382,8 +1449,8 @@
       state = 'gameover';
       return;
     }
-    player.x = cp ? cp.x : 160;
-    player.y = GROUND_Y;
+    player.x = cp ? cp.x : LEVEL_1.spawn.x;
+    player.y = LEVEL_1.spawn.y;
     player.vx = 0;
     player.vy = 0;
     player.hp = player.maxHp;
@@ -3101,7 +3168,7 @@
     openPause, movePause, activatePause, openSettings, moveSettings, adjustSetting, activateSettings,
     settingsValue, volumeGain, shakeOffset, layoutTouch,
     saveGame, loadSave, saveSummary, hasSaveRecord, cycleDifficulty, isHardcore,
-    padSnapshot, pollGamepad, burst,
+    padSnapshot, pollGamepad, burst, validateLevel,
     drawWorld, drawHUD, drawOverlay,
     get state() { return state; },
     get player() { return player; },
@@ -3147,6 +3214,7 @@
     get particles() { return particles; },
     get maxParticles() { return MAX_PARTICLES; },
     get maxBullets() { return MAX_BULLETS; },
+    get level1() { return LEVEL_1; },
   };
 
   // 初始化
