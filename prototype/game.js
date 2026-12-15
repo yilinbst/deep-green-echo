@@ -160,6 +160,125 @@
     { id: 'back', label: '返回' },
   ];
 
+  // ---------- 存档（localStorage，缺失时静默降级） ----------
+  const SAVE_KEY = 'dge.save.v1';
+  const SAVE_VERSION = 1;
+  let save = emptySave();
+  let runFarthest = 0;
+
+  function emptySave() {
+    return {
+      version: SAVE_VERSION,
+      progress: { farthest: 0, checkpoints: 0 },
+      stats: { wins: 0, bestTime: 0, downs: 0 },
+    };
+  }
+
+  // 隐私模式或沙箱里读 window.localStorage 可能直接抛错，这里只做可用性探测。
+  function storageSafe() {
+    try {
+      const store = window.localStorage;
+      if (!store || typeof store.getItem !== 'function') return null;
+      return store;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function numberOr(value, fallback, min, max) {
+    if (typeof value !== 'number' || !isFinite(value)) return fallback;
+    return clamp(value, min, max);
+  }
+
+  // 只落盘需要跨局保留的东西：设置、静音、最远进度与累计统计。
+  function saveGame() {
+    const store = storageSafe();
+    if (!store) return false;
+    const data = {
+      version: SAVE_VERSION,
+      settings: {
+        volume: settings.volume,
+        shake: settings.shake,
+        flash: settings.flash,
+        touchLayout: settings.touchLayout,
+      },
+      muted: muted,
+      progress: {
+        farthest: Math.round(save.progress.farthest),
+        checkpoints: save.progress.checkpoints,
+      },
+      stats: {
+        wins: save.stats.wins,
+        bestTime: Math.round(save.stats.bestTime),
+        downs: save.stats.downs,
+      },
+    };
+    try {
+      store.setItem(SAVE_KEY, JSON.stringify(data));
+      return true;
+    } catch (err) {
+      return false; // 配额满或被禁用时保持静默
+    }
+  }
+
+  // 读档：JSON 损坏、字段类型不对、结构缺失都按默认值处理，绝不抛错。
+  function loadSave() {
+    save = emptySave();
+    const store = storageSafe();
+    if (!store) return null;
+    let raw = null;
+    try {
+      raw = store.getItem(SAVE_KEY);
+    } catch (err) {
+      return null;
+    }
+    if (!raw) return null;
+    let data = null;
+    try {
+      data = JSON.parse(raw);
+    } catch (err) {
+      return null;
+    }
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+
+    const s = data.settings && typeof data.settings === 'object' ? data.settings : {};
+    settings.volume = Math.round(numberOr(s.volume, settings.volume, 0, VOLUME_STEPS));
+    settings.shake = SHAKE_LEVELS.indexOf(s.shake) >= 0 ? s.shake : settings.shake;
+    settings.flash = typeof s.flash === 'boolean' ? s.flash : settings.flash;
+    settings.touchLayout = s.touchLayout === 'left' || s.touchLayout === 'right' ? s.touchLayout : settings.touchLayout;
+    muted = typeof data.muted === 'boolean' ? data.muted : false;
+
+    const p = data.progress && typeof data.progress === 'object' ? data.progress : {};
+    save.progress.farthest = numberOr(p.farthest, 0, 0, LEVEL_W);
+    save.progress.checkpoints = Math.round(numberOr(p.checkpoints, 0, 0, 99));
+
+    const st = data.stats && typeof data.stats === 'object' ? data.stats : {};
+    save.stats.wins = Math.round(numberOr(st.wins, 0, 0, 9999));
+    save.stats.bestTime = numberOr(st.bestTime, 0, 0, 99999);
+    save.stats.downs = Math.round(numberOr(st.downs, 0, 0, 9999));
+    return save;
+  }
+
+  function hasSaveRecord() {
+    return save.progress.farthest > 0 || save.stats.wins > 0 || save.stats.downs > 0;
+  }
+
+  function saveSummary() {
+    const pct = Math.round((save.progress.farthest / LEVEL_W) * 100);
+    const best = save.stats.bestTime > 0
+      ? Math.floor(save.stats.bestTime / 60) + ':' + String(Math.floor(save.stats.bestTime % 60)).padStart(2, '0')
+      : '--';
+    return '最远 ' + pct + '%　通关 ' + save.stats.wins + ' 次　最佳 ' + best + '　累计倒地 ' + save.stats.downs + ' 次';
+  }
+
+  // 通关统计只在该局第一次进入结算时记一次。
+  function recordWin() {
+    save.stats.wins += 1;
+    save.stats.bestTime = save.stats.bestTime > 0 ? Math.min(save.stats.bestTime, elapsed) : elapsed;
+    save.progress.farthest = Math.max(save.progress.farthest, Math.round(runFarthest));
+    saveGame();
+  }
+
   function volumeGain() {
     return (settings.volume / VOLUME_STEPS) * VOLUME_GAIN;
   }
@@ -265,6 +384,7 @@
       settings.touchLayout = settings.touchLayout === 'right' ? 'left' : 'right';
       layoutTouch();
     }
+    saveGame();
     return true;
   }
 
@@ -333,6 +453,7 @@
     ammo = 8;
     aimTarget = null;
     elapsed = 0;
+    runFarthest = 0;
     toastT = 0;
     state = 'play';
     applyStance('stand');
@@ -809,6 +930,7 @@
 
   function toggleMute() {
     muted = !muted;
+    saveGame();
     showToast(muted ? '音效：已静音（M 恢复）' : '音效：开启');
     return muted;
   }
@@ -1129,6 +1251,8 @@
   function respawn() {
     const cp = lastCheckpoint();
     deaths += 1;
+    save.stats.downs += 1;
+    saveGame();
     player.x = cp ? cp.x : 160;
     player.y = GROUND_Y;
     player.vx = 0;
@@ -1214,6 +1338,7 @@
     if (state !== 'play') return;
 
     const p = player;
+    if (p.x > runFarthest) runFarthest = p.x;
     p.invuln = Math.max(0, p.invuln - dt);
     p.fireCd = Math.max(0, p.fireCd - dt);
     p.rollCd = Math.max(0, p.rollCd - dt);
@@ -1270,6 +1395,9 @@
         ammo = Math.max(ammo, 8);
         showToast('检查点已激活 · 生命与弹药补满');
         sfx('checkpoint');
+        save.progress.farthest = Math.max(save.progress.farthest, Math.round(runFarthest));
+        save.progress.checkpoints = Math.max(save.progress.checkpoints, checkpoints.filter(c => c.active).length);
+        saveGame();
         burst(cp.x, GROUND_Y - 70, '#e8843c', 18, 180);
       }
     }
@@ -1287,7 +1415,10 @@
 
     if (winTimer > 0) {
       winTimer -= dt;
-      if (winTimer <= 0) state = 'win';
+      if (winTimer <= 0) {
+        state = 'win';
+        recordWin();
+      }
     }
 
     // 拾取
@@ -2412,6 +2543,11 @@
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('第一关完整段落：跑图、检查点、改件三选一、两阶段 Boss', W / 2, 348);
+      if (hasSaveRecord()) {
+        ctx.fillStyle = '#a9eee3';
+        ctx.font = '600 14px "PingFang SC", sans-serif';
+        ctx.fillText(saveSummary(), W / 2, 382);
+      }
       ctx.fillStyle = '#cfd8ce';
       ctx.font = '14px "PingFang SC", sans-serif';
       ctx.fillText('键盘：A/D 移动　Space 跳　Shift 翻滚　S 蹲/卧　J 射击　K 切枪　M 静音', W / 2, 410);
@@ -2782,6 +2918,7 @@
     sfx, toggleMute, resumeAudio,
     openPause, movePause, activatePause, openSettings, moveSettings, adjustSetting, activateSettings,
     settingsValue, volumeGain, shakeOffset, layoutTouch,
+    saveGame, loadSave, saveSummary, hasSaveRecord,
     drawWorld, drawHUD, drawOverlay,
     get state() { return state; },
     get player() { return player; },
@@ -2817,10 +2954,14 @@
     get settingsItems() { return SETTINGS_ITEMS; },
     get touchButtons() { return touchButtons; },
     get joy() { return joy; },
+    get save() { return save; },
+    get storageKey() { return SAVE_KEY; },
   };
 
   // 初始化
+  loadSave();
   layoutTouch();
+  applyVolume();
   resetGame();
   state = 'title';
   requestAnimationFrame(frame);

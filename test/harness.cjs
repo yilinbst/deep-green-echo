@@ -50,13 +50,31 @@ function makeCanvas() {
   return canvas;
 }
 
+// 假 localStorage：既能注入既有存档，也能在多个 loadGame 之间共享同一份存储。
+function makeStorage(seed) {
+  const map = new Map();
+  if (seed) for (const key of Object.keys(seed)) map.set(key, String(seed[key]));
+  return {
+    map,
+    getItem(key) { return map.has(key) ? map.get(key) : null; },
+    setItem(key, value) { map.set(key, String(value)); },
+    removeItem(key) { map.delete(key); },
+    clear() { map.clear(); },
+    get length() { return map.size; },
+  };
+}
+
 function loadGame(options = {}) {
   const canvas = makeCanvas();
+  const storage = options.noStorage
+    ? null
+    : (options.localStorage || makeStorage(options.storageSeed));
   const sandbox = {
     window: {
       matchMedia: () => ({ matches: false }),
       addEventListener() {},
       AudioContext: options.AudioContext,
+      localStorage: storage || undefined,
     },
     document: { getElementById: () => canvas },
     performance: { now: () => 0 },
@@ -68,6 +86,7 @@ function loadGame(options = {}) {
   const api = sandbox.window.__DGE__;
   if (!api) throw new Error('game.js 没有导出 window.__DGE__');
   api.__ctx = canvas.lastContext;
+  api.storage = storage;
   return api;
 }
 
