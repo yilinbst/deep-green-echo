@@ -1,4 +1,6 @@
-/* 深绿回声 · 灰盒原型 v0.13
+/* 深绿回声 · 灰盒原型 v0.14
+ * v0.14：第五关「下沉穹顶」——唯一俯视关：两轴镜头、八方向移动、取消跳跃与姿态，
+ *        环形通道 + 掩体；Boss「环形孵化心」用环形弹幕与增援压缩走位，只有正中核心吃满伤害。
  * v0.13：第四关「白塔中枢」——办公楼与机房，扫描警报光幕、持盾安保（正面免疫大半伤害）、
  *        狙击无人机（长预警 + 高速重弹）；Boss「门神」双机护卫轮流收起护盾，只有暴露的一侧吃满伤害。
  * v0.12：Build 跨关保留——改件、遗物、武器解锁与 MK 等级跟着关卡走，只在标题开局 / 重开时清空；
@@ -110,6 +112,8 @@
     if (!level || typeof level !== 'object') return ['关卡数据缺失'];
 
     const width = typeof level.width === 'number' ? level.width : LEVEL_W;
+    const height = typeof level.height === 'number' ? level.height : H;
+    const topdown = level.mode === 'topdown';
     const blockList = level.blocks || [];
     const platformList = level.platforms || [];
     const solids = blockList.concat(platformList);
@@ -117,6 +121,7 @@
     blockList.forEach((b, i) => {
       if (!(b.w > 0 && b.h > 0)) errors.push('方块 ' + i + ' 尺寸非法');
       if (b.x < 0 || b.x + b.w > width + 1) errors.push('方块 ' + i + ' 超出关卡宽度');
+      if (topdown && (b.y < 0 || b.y + b.h > height + 1)) errors.push('方块 ' + i + ' 超出关卡高度');
     });
     platformList.forEach((p, i) => {
       if (!(p.w > 0 && p.h > 0)) errors.push('平台 ' + i + ' 尺寸非法');
@@ -126,30 +131,40 @@
         if (!(p.move.speed > 0)) errors.push('平台 ' + i + ' 移动速度非法');
       }
     });
-    for (let i = 0; i < solids.length; i += 1) {
-      for (let j = i + 1; j < solids.length; j += 1) {
-        if (overlapBox(solids[i], solids[j])) errors.push('实体 ' + i + ' 与 ' + j + ' 重叠');
+    // 俯视关的外墙在四角必然相接，重叠检查只对横版关有意义。
+    if (!topdown) {
+      for (let i = 0; i < solids.length; i += 1) {
+        for (let j = i + 1; j < solids.length; j += 1) {
+          if (overlapBox(solids[i], solids[j])) errors.push('实体 ' + i + ' 与 ' + j + ' 重叠');
+        }
       }
     }
 
     const surfaces = solids.map(s => ({ x: s.x, y: s.y, w: s.w }));
     const supported = (x, y) => surfaces.some(s => Math.abs(s.y - y) <= 2 && x >= s.x - 1 && x <= s.x + s.w + 1);
+    const inBounds = (x, y) => x >= 0 && x <= width && y >= 0 && y <= height;
+
+    // 俯视关没有重力，只校验实体落在关卡范围内；横版关仍校验“不悬空”。
+    const placed = (x, y) => (topdown ? inBounds(x, y) : supported(x, y));
 
     (level.pickups || []).forEach((p, i) => {
-      if (!supported(p.x, p.y)) errors.push('拾取物 ' + i + ' 悬空（' + p.x + ', ' + p.y + '）');
+      if (!placed(p.x, p.y)) errors.push('拾取物 ' + i + ' 悬空（' + p.x + ', ' + p.y + '）');
     });
     (level.checkpoints || []).forEach((c, i) => {
       const y = c.y === undefined ? GROUND_Y : c.y;
-      if (!supported(c.x, y)) errors.push('检查点 ' + i + ' 悬空（' + c.x + '）');
+      if (!placed(c.x, y)) errors.push('检查点 ' + i + ' 悬空（' + c.x + '）');
     });
     (level.enemies || []).forEach((e, i) => {
       // 悬浮警戒球与狙击无人机本来就飞在空中，不参与落地支撑检查。
-      if (e.type === 'drone' || e.type === 'sniperDrone') return;
-      if (!supported(e.x, e.y)) errors.push('敌人 ' + i + ' 悬空（' + e.type + ' @' + e.x + '）');
+      if (e.type === 'drone' || e.type === 'sniperDrone') {
+        if (topdown && !inBounds(e.x, e.y)) errors.push('敌人 ' + i + ' 超出关卡范围');
+        return;
+      }
+      if (!placed(e.x, e.y)) errors.push('敌人 ' + i + ' 悬空（' + e.type + ' @' + e.x + '）');
     });
 
     const spawn = level.spawn || {};
-    if (!supported(spawn.x, spawn.y)) errors.push('出生点不在可行走面上');
+    if (!placed(spawn.x, spawn.y)) errors.push('出生点不在可行走面上');
 
     const arena = level.arena || {};
     if (!(arena.left < arena.right)) errors.push('战场左右边界颠倒');
@@ -173,7 +188,7 @@
 
     (level.spores || []).forEach((s, i) => {
       if (!(s.hp > 0)) errors.push('孢子囊 ' + i + ' 生命值非法');
-      if (!supported(s.x, s.y)) errors.push('孢子囊 ' + i + ' 悬空');
+      if (!placed(s.x, s.y)) errors.push('孢子囊 ' + i + ' 悬空');
     });
 
     if (level.exitX !== undefined) {
@@ -358,8 +373,57 @@
     arena: { cameraX: 3720, left: 3800, right: 4960 },
   };
 
+  // 第五关：唯一俯视关。八方向移动、取消跳跃，环形通道 + 掩体 + 召唤型 Boss。
+  const LEVEL_5 = {
+    id: 'level-5',
+    name: '第五关 · 下沉穹顶',
+    mode: 'topdown',
+    width: 2200,
+    height: 1600,
+    hint: '八方向移动 · 潜入穹顶中心',
+    bossKind: 'hatchery',
+    bossName: '环形孵化心',
+    spawn: { x: 220, y: 820 },
+    blocks: [
+      { x: 0, y: 0, w: 2200, h: 40 },                           // 外墙
+      { x: 0, y: 1560, w: 2200, h: 40 },
+      { x: 0, y: 0, w: 40, h: 1600 },
+      { x: 2160, y: 0, w: 40, h: 1600 },
+      { x: 300, y: 300, w: 140, h: 140 },                        // 培养井
+      { x: 300, y: 1160, w: 140, h: 140 },
+      { x: 620, y: 700, w: 200, h: 120 },                        // 掩体
+      { x: 980, y: 280, w: 140, h: 220 },
+      { x: 980, y: 1100, w: 140, h: 220 },
+      { x: 1250, y: 620, w: 120, h: 120 },                       // 环形通道内柱
+      { x: 1250, y: 900, w: 120, h: 120 },
+      { x: 1700, y: 240, w: 160, h: 160 },
+      { x: 1700, y: 1200, w: 160, h: 160 },
+    ],
+    platforms: [],
+    enemies: [
+      { type: 'walker', x: 520, y: 560, w: 70, h: 50, hp: 3, maxHp: 3 },
+      { type: 'walker', x: 520, y: 1080, w: 70, h: 50, hp: 3, maxHp: 3 },
+      { type: 'spitter', x: 860, y: 620, w: 64, h: 76, hp: 4, maxHp: 4, cd: 1.4, tele: 0 },
+      { type: 'linkCell', x: 1050, y: 830, w: 76, h: 56, hp: 7, maxHp: 7 },
+      { type: 'researcher', x: 1180, y: 520, w: 62, h: 88, hp: 5, maxHp: 5, cd: 1.2, tele: 0 },
+      { type: 'drone', x: 900, y: 1000, w: 56, h: 56, hp: 3, maxHp: 3, cd: 1.8, tele: 0 },
+      { type: 'walker', x: 1450, y: 1150, w: 70, h: 50, hp: 3, maxHp: 3 },
+      { type: 'spitter', x: 1500, y: 420, w: 64, h: 76, hp: 4, maxHp: 4, cd: 1.6, tele: 0 },
+    ],
+    pickups: [
+      { x: 700, y: 900, type: 'ammo' },
+      { x: 1340, y: 780, type: 'health' },
+      { x: 1600, y: 800, type: 'cache' },
+    ],
+    checkpoints: [
+      { x: 1120, y: 780 },
+    ],
+    arena: { cameraX: 920, left: 1780, right: 2140, top: 240, bottom: 1360, cx: 1950, cy: 800 },
+  };
+
   LEVELS.push(LEVEL_3);
   LEVELS.push(LEVEL_4);
+  LEVELS.push(LEVEL_5);
   let levelIndex = 0;
 
   function currentLevel() {
@@ -369,6 +433,17 @@
   function levelWidth() {
     const lv = LEVELS[levelIndex];
     return lv && typeof lv.width === 'number' ? lv.width : LEVEL_W;
+  }
+
+  function levelHeight() {
+    const lv = LEVELS[levelIndex];
+    return lv && typeof lv.height === 'number' ? lv.height : H;
+  }
+
+  // 俯视关：八方向移动、取消跳跃与姿态，镜头两轴跟随。
+  function isTopdown() {
+    const lv = LEVELS[levelIndex];
+    return !!lv && lv.mode === 'topdown';
   }
 
   const PLAYER = {
@@ -383,6 +458,8 @@
     rollSpeed: 520,
     rollTime: 0.5,
     rollH: 81,
+    // 俯视关用更小的碰撞盒，避免贴墙时被挡住大半个身位。
+    hTop: 44,
   };
 
   const MINION_CAP = 2;
@@ -498,7 +575,7 @@
   let build = makeBuild();
   let rewardNode = null;   // 精英哨戒炮清空后落下的改件容器
   let rewardPanel = null;  // 暂停式三选一面板
-  let camera = { x: 0 };
+  let camera = { x: 0, y: 0 };
   let shake = 0;
   let deadTimer = 0;
   let weapon = 'rifle';
@@ -706,7 +783,7 @@
   }
 
   // ---------- 输入 ----------
-  const keys = { left: false, right: false, fire: false };
+  const keys = { left: false, right: false, up: false, down: false, fire: false };
   let jumpBuffer = 0;
   let manualFire = 0;
   let touchFireHeld = false;
@@ -733,6 +810,7 @@
   const PAD_DEADZONE = 0.28;
   const PAD_BUTTON_MAP = { jump: 0, roll: 1, fire: 2, switch: 3, stance: 4, aim: 5 };
   let padMoveX = 0;
+  let padMoveY = 0;
   let padFireHeld = false;
   let padPrev = { jump: false, roll: false, switch: false, stance: false, aim: false };
 
@@ -741,7 +819,9 @@
     if (!pad) return null;
     const axes = pad.axes || [];
     let x = typeof axes[0] === 'number' ? axes[0] : 0;
+    let y = typeof axes[1] === 'number' ? axes[1] : 0;
     if (!isFinite(x) || Math.abs(x) < PAD_DEADZONE) x = 0;
+    if (!isFinite(y) || Math.abs(y) < PAD_DEADZONE) y = 0;
     const buttons = pad.buttons || [];
     const pressed = i => {
       const b = buttons[i];
@@ -750,6 +830,7 @@
     };
     return {
       x: clamp(x, -1, 1),
+      y: clamp(y, -1, 1),
       jump: pressed(PAD_BUTTON_MAP.jump),
       roll: pressed(PAD_BUTTON_MAP.roll),
       fire: pressed(PAD_BUTTON_MAP.fire),
@@ -779,11 +860,13 @@
     const snap = padSnapshot(firstConnectedPad());
     if (!snap) {
       padMoveX = 0;
+      padMoveY = 0;
       padFireHeld = false;
       padPrev = { jump: false, roll: false, switch: false, stance: false, aim: false };
       return false;
     }
     padMoveX = snap.x;
+    padMoveY = snap.y;
     if (state === 'play') {
       if (snap.jump && !padPrev.jump) jumpBuffer = 0.12;
       if (snap.roll && !padPrev.roll) roll();
@@ -968,13 +1051,15 @@
       stance: 'stand', facing: 1, onGround: false, coyote: 0,
       hp: 5, maxHp: 5, invuln: 0, fireCd: 0, rollTime: 0, rollCd: 0,
       rollDir: 1, stanceCd: 0, preStance: 'stand', muzzle: 0,
-      surplus: 0, guardWindow: 0, guardCd: 0,
+      surplus: 0, guardWindow: 0, guardCd: 0, moveAngle: 0, rollAngle: 0,
     };
     enemies = makeEnemies();
     bullets = [];
     particles = [];
     pickups = level.pickups.map(p => Object.assign({ taken: false }, p));
-    checkpoints = level.checkpoints.map(c => ({ x: c.x, active: false }));
+    checkpoints = level.checkpoints.map(c => ({
+      x: c.x, y: c.y === undefined ? GROUND_Y : c.y, active: false,
+    }));
     spores = (level.spores || []).map(s => ({ x: s.x, y: s.y, hp: s.hp, maxHp: s.hp, dead: false, flash: 0 }));
     bossArena = {
       active: false,
@@ -982,6 +1067,10 @@
       cameraX: level.arena.cameraX,
       left: level.arena.left,
       right: level.arena.right,
+      top: level.arena.top === undefined ? 0 : level.arena.top,
+      bottom: level.arena.bottom === undefined ? H : level.arena.bottom,
+      cx: level.arena.cx === undefined ? (level.arena.left + level.arena.right) / 2 : level.arena.cx,
+      cy: level.arena.cy === undefined ? GROUND_Y : level.arena.cy,
     };
     boss = null;
     beams = [];
@@ -993,6 +1082,7 @@
     deaths = 0;
     hintsShown = {};
     camera.x = 0;
+    camera.y = 0;
     shake = 0;
     platformShake = 0;
     deadTimer = 0;
@@ -1077,6 +1167,12 @@
         w: 220, h: 250, hp: 110, maxHp: 110, actionT: 1.7,
         exposedSide: -1, chargeDir: -1, charging: 0,
       });
+    } else if (kind === 'hatchery') {
+      // 环形孵化心：固定在穹顶中心，靠环形弹幕与增援压缩走位。
+      boss = Object.assign(base, {
+        x: bossArena.cx, y: bossArena.cy + 120, w: 240, h: 240,
+        hp: 120, maxHp: 120, actionT: 1.6,
+      });
     } else {
       boss = Object.assign(base, {
         w: 170, h: 230, hp: 100, maxHp: 100, actionT: 1.4,
@@ -1122,6 +1218,10 @@
     }
     if (e.bossKind === 'gatekeeper') {
       startGatekeeperAttack(e);
+      return;
+    }
+    if (e.bossKind === 'hatchery') {
+      startHatcheryAttack(e);
       return;
     }
     const patterns = e.phase === 1
@@ -1291,6 +1391,11 @@
 
     if (e.bossKind === 'gatekeeper') {
       gatekeeperUpdate(e, dt);
+      return;
+    }
+
+    if (e.bossKind === 'hatchery') {
+      hatcheryUpdate(e, dt);
       return;
     }
 
@@ -1583,6 +1688,78 @@
     if (e.actionT <= 0) startBossAttack(e);
   }
 
+  // ---------- 第五关 Boss：环形孵化心 ----------
+  function startHatcheryAttack(e) {
+    const patterns = e.phase === 1
+      ? ['spray', 'summon', 'pulse']
+      : ['spray', 'summon', 'pulse', 'spray'];
+    e.attack = patterns[e.patternIndex % patterns.length];
+    e.patternIndex += 1;
+
+    e.action = 'tele';
+    e.actionT = e.phase === 2 ? 0.6 : 0.85;
+    if (e.attack === 'summon') sfx('pod');
+    else if (e.attack === 'pulse') sfx('warnAcid');
+    else sfx('warnSweep');
+  }
+
+  function hatcheryBurst(e, count, speed, color, damage) {
+    const cx = e.x;
+    const cy = e.y - e.h / 2;
+    const offset = elapsed * 0.4;
+    for (let i = 0; i < count; i += 1) {
+      const a = offset + (i / count) * Math.PI * 2;
+      bullets.push({
+        x: cx + Math.cos(a) * 70, y: cy + Math.sin(a) * 70,
+        vx: Math.cos(a) * speed, vy: Math.sin(a) * speed,
+        r: 7, life: 3.4, friendly: false, damage, grav: 0, color, acid: true,
+      });
+    }
+    burst(cx, cy, color, 14, 180);
+    shake = Math.max(shake, 6);
+  }
+
+  function summonTopdownMinion(e) {
+    const angle = rand(0, Math.PI * 2);
+    const minion = {
+      type: 'walker', minion: true,
+      x: e.x + Math.cos(angle) * 170, y: e.y - e.h / 2 + Math.sin(angle) * 170,
+      w: 70, h: 50, hp: 3, maxHp: 3, flash: 0, dead: false,
+    };
+    pushOutOfBlocks(minion);
+    enemies.push(minion);
+    burst(minion.x, minion.y - minion.h / 2, '#b7e34a', 12, 150);
+  }
+
+  function hatcheryUpdate(e, dt) {
+    if (overlapBox(ebox(e), pbox())) hurtPlayer(1);
+
+    if (e.action === 'tele' || e.action === 'recover') {
+      e.actionT -= dt;
+      if (e.actionT > 0) return;
+      if (e.action === 'tele') {
+        if (e.attack === 'spray') {
+          hatcheryBurst(e, e.phase === 2 ? 16 : 12, 300, '#b7e34a', 1);
+        } else if (e.attack === 'pulse') {
+          hatcheryBurst(e, 20, 200, '#7fae3c', 1);
+        } else {
+          for (let i = 0; i < MINION_CAP && aliveMinions() < MINION_CAP; i += 1) summonTopdownMinion(e);
+          showToast('孵化心投放增援');
+        }
+        e.action = 'recover';
+        e.actionT = e.phase === 2 ? 0.5 : 0.7;
+        e.vulnerable = 1.4;
+      } else {
+        e.action = 'idle';
+        e.actionT = e.phase === 2 ? 0.6 : 0.85;
+      }
+      return;
+    }
+
+    e.actionT -= dt;
+    if (e.actionT <= 0) startBossAttack(e);
+  }
+
   function updateBeams(dt) {    for (const b of beams) {
       b.life -= dt;
       if (b.life <= 0 || b.hit) continue;
@@ -1675,10 +1852,11 @@
   // ---------- 玩家动作 ----------
   function applyStance(s) {
     player.stance = s;
-    player.h = s === 'stand' ? PLAYER.hStand : s === 'crouch' ? PLAYER.hCrouch : PLAYER.hProne;
+    player.h = isTopdown() ? PLAYER.hTop : s === 'stand' ? PLAYER.hStand : s === 'crouch' ? PLAYER.hCrouch : PLAYER.hProne;
   }
 
   function cycleStance() {
+    if (isTopdown()) return;
     if (state !== 'play' || player.rollTime > 0 || player.stanceCd > 0) return;
     const next = player.stance === 'stand' ? 'crouch' : player.stance === 'crouch' ? 'prone' : 'stand';
     if (next === 'stand' && !canFit(PLAYER.hStand)) {
@@ -1695,7 +1873,9 @@
     player.rollTime = PLAYER.rollTime;
     player.rollCd = 0.66;
     player.rollDir = player.facing;
-    player.h = PLAYER.rollH;
+    // 俯视关按当前移动方向冲刺，横版关沿朝向前滚。
+    player.rollAngle = isTopdown() ? (player.moveAngle || 0) : (player.facing > 0 ? 0 : Math.PI);
+    if (!isTopdown()) player.h = PLAYER.rollH;
     sfx('roll');
   }
 
@@ -2137,8 +2317,9 @@
 
   function shoot() {
     const p = player;
-    const s = shoulder();
-    const ang = currentAimAngle(s);
+    const topdown = isTopdown();
+    const s = topdown ? { x: p.x, y: p.y - p.h * 0.5 } : shoulder();
+    const ang = topdown ? topdownAimAngle() : currentAimAngle(s);
     const cdScale = p.surplus > 0 ? modStat('rollSurplus', 'scale', 0.92) : 1;
     p.muzzle = 0.06;
 
@@ -2237,10 +2418,79 @@
   }
 
   // ---------- 敌人 ----------
+  // 俯视关的敌人 AI：八方向追击 / 环绕 / 瞄准射击，全部走平面坐标。
+  function enemyUpdateTopdown(e, dt) {
+    const p = player;
+    const cy = p.y - p.h / 2;
+    const dx = p.x - e.x;
+    const dy = cy - (e.y - e.h / 2);
+    const dist = Math.hypot(dx, dy) || 1;
+    const ang = Math.atan2(dy, dx);
+
+    if (e.type === 'walker' || e.type === 'linkCell' || e.type === 'shieldTrooper') {
+      const speed = e.type === 'walker' ? 96 : e.type === 'linkCell' ? 62 : 74;
+      if (dist < 780) {
+        e.x += Math.cos(ang) * speed * dt;
+        e.y += Math.sin(ang) * speed * dt;
+        pushOutOfBlocks(e);
+      }
+      e.shieldFace = dx >= 0 ? 1 : -1;
+      if (overlapBox(ebox(e), pbox())) hurtPlayer(1);
+      return;
+    }
+
+    if (e.type === 'spitter' || e.type === 'researcher' || e.type === 'turret') {
+      e.cd -= dt;
+      if (e.tele > 0) {
+        e.tele -= dt;
+        if (e.tele <= 0) topdownShot(e, ang);
+      } else if (e.cd <= 0 && dist < 900) {
+        e.tele = e.type === 'researcher' ? 0.45 : 0.7;
+        e.cd = e.type === 'researcher' ? 1.6 : 2.2;
+        sfx('enemyWarn');
+      }
+      return;
+    }
+
+    if (e.type === 'drone' || e.type === 'sniperDrone') {
+      // 悬浮类保持中距离，横向绕行。
+      const want = 320;
+      const radial = dist > want ? 1 : -1;
+      e.x += (Math.cos(ang) * radial * 70 + Math.cos(ang + Math.PI / 2) * Math.sin(elapsed * 1.4 + e.x) * 40) * dt;
+      e.y += (Math.sin(ang) * radial * 70 + Math.sin(ang + Math.PI / 2) * Math.sin(elapsed * 1.4 + e.x) * 40) * dt;
+      pushOutOfBlocks(e);
+      e.cd -= dt;
+      if (e.tele > 0) {
+        e.tele -= dt;
+        if (e.tele <= 0) topdownShot(e, ang);
+      } else if (e.cd <= 0 && dist < 900) {
+        e.tele = 0.9;
+        e.cd = 2.4;
+        sfx('enemyWarn');
+      }
+      return;
+    }
+  }
+
+  // 俯视关的敌方弹：直线飞行，伤害按敌人类型区分。
+  function topdownShot(e, ang) {
+    const heavy = e.type === 'sniperDrone';
+    const speed = heavy ? 760 : 420;
+    bullets.push({
+      x: e.x, y: e.y - e.h / 2,
+      vx: Math.cos(ang) * speed, vy: Math.sin(ang) * speed,
+      r: heavy ? 5 : 7, life: 3, friendly: false,
+      damage: heavy ? 2 : 1, grav: 0, color: heavy ? '#ff9a6a' : '#b7e34a', acid: !heavy,
+    });
+    burst(e.x, e.y - e.h / 2, heavy ? '#ff9a6a' : '#b7e34a', 5, 100);
+    sfx(heavy ? 'snipe' : 'enemyWarn');
+  }
+
   function enemyUpdate(e, dt) {
     if (e.dead) return;
     if (e.type === 'boss') { bossUpdate(e, dt); return; }
     e.flash = Math.max(0, e.flash - dt);
+    if (isTopdown()) { enemyUpdateTopdown(e, dt); return; }
     const dx = player.x - e.x;
     const dist = Math.hypot(dx, player.y - e.y);
     const box = ebox(e);
@@ -2550,6 +2800,12 @@
     jumpBuffer = Math.max(0, jumpBuffer - dt);
     manualFire = Math.max(0, manualFire - dt);
 
+    // 俯视关走独立的移动与镜头分支，重力、平台、水位都不参与。
+    if (isTopdown()) {
+      updateTopdown(dt);
+      return;
+    }
+
     if (p.onGround) p.coyote = 0.1;
     else p.coyote = Math.max(0, p.coyote - dt);
 
@@ -2609,35 +2865,11 @@
 
     for (const e of enemies) enemyUpdate(e, dt);
 
-    // 检查点
-    for (const cp of checkpoints) {
-      if (!cp.active && Math.abs(p.x - cp.x) < 55 && Math.abs(p.y - GROUND_Y) < 120) {
-        cp.active = true;
-        p.hp = p.maxHp;
-        addWeaponAmmo('shotgun', WEAPONS.shotgun.pickup);
-        addWeaponAmmo('rail', WEAPONS.rail.pickup);
-        addWeaponAmmo('grenade', WEAPONS.grenade.pickup);
-        showToast('检查点已激活 · 生命与弹药补满');
-        sfx('checkpoint');
-        recordProgress();
-        save.progress.checkpoints = Math.max(save.progress.checkpoints, checkpoints.filter(c => c.active).length);
-        saveGame();
-        burst(cp.x, GROUND_Y - 70, '#e8843c', 18, 180);
-      }
-    }
-
+    updateCheckpoints();
     updateHints();
+    triggerBossIfNeeded();
 
-    // Boss 战场触发（没有配 Boss 的关卡跳过）
     const lvNow = currentLevel();
-    if (lvNow.bossKind && !bossArena.active && p.x > lvNow.arena.left - 20) {
-      bossArena.active = true;
-      bossArena.cleared = false;
-      spawnBoss();
-      shake = Math.max(shake, 11);
-      showToast('警告：' + lvNow.bossName);
-    }
-
     // 无 Boss 或 Boss 已清空的关卡：抵达出口才完成本关。
     if (lvNow.exitX && (!lvNow.bossKind || bossArena.cleared) && winTimer <= 0 && p.x > lvNow.exitX) {
       winTimer = 1.2;
@@ -2707,6 +2939,162 @@
     } else {
       const tx = clamp(p.x - W * 0.42, 0, levelWidth() - W);
       camera.x = lerp(camera.x, tx, Math.min(1, dt * 6));
+    }
+  }
+
+  function updateCheckpoints() {
+    const p = player;
+    for (const cp of checkpoints) {
+      if (cp.active) continue;
+      const near = isTopdown()
+        ? Math.hypot(p.x - cp.x, (p.y - p.h / 2) - (cp.y || GROUND_Y)) < 74
+        : Math.abs(p.x - cp.x) < 55 && Math.abs(p.y - GROUND_Y) < 120;
+      if (!near) continue;
+      cp.active = true;
+      p.hp = p.maxHp;
+      addWeaponAmmo('shotgun', WEAPONS.shotgun.pickup);
+      addWeaponAmmo('rail', WEAPONS.rail.pickup);
+      addWeaponAmmo('grenade', WEAPONS.grenade.pickup);
+      showToast('检查点已激活 · 生命与弹药补满');
+      sfx('checkpoint');
+      recordProgress();
+      save.progress.checkpoints = Math.max(save.progress.checkpoints, checkpoints.filter(c => c.active).length);
+      saveGame();
+      burst(cp.x, isTopdown() ? (cp.y || GROUND_Y) - 24 : GROUND_Y - 70, '#e8843c', 18, 180);
+    }
+  }
+
+  function triggerBossIfNeeded() {
+    const lv = currentLevel();
+    if (!lv.bossKind || bossArena.active) return;
+    const p = player;
+    const reached = isTopdown()
+      ? p.x > lv.arena.left && (p.y - p.h / 2) > bossArena.top && (p.y - p.h / 2) < bossArena.bottom
+      : p.x > lv.arena.left - 20;
+    if (!reached) return;
+    bossArena.active = true;
+    bossArena.cleared = false;
+    spawnBoss();
+    shake = Math.max(shake, 11);
+    showToast('警告：' + lv.bossName);
+  }
+
+  // ---------- 俯视关 ----------
+  // 任意实体都按“x 居中、y 为下缘”的盒模型处理，贴墙时沿最小重叠方向推出。
+  function pushOutOfBlocks(ent) {
+    for (const b of blocks) {
+      const box = ebox(ent);
+      if (!overlapBox(box, b)) continue;
+      const left = box.x + box.w - b.x;
+      const right = b.x + b.w - box.x;
+      const top = box.y + box.h - b.y;
+      const bottom = b.y + b.h - box.y;
+      const m = Math.min(left, right, top, bottom);
+      if (m === left) ent.x = b.x - ent.w / 2;
+      else if (m === right) ent.x = b.x + b.w + ent.w / 2;
+      else if (m === top) ent.y = b.y;
+      else ent.y = b.y + b.h + ent.h;
+    }
+  }
+
+  function collidePlayerTopdown(dt) {
+    const p = player;
+    p.x = clamp(p.x + p.vx * dt, p.w / 2, levelWidth() - p.w / 2);
+    p.y = clamp(p.y + p.vy * dt, p.h, levelHeight());
+    pushOutOfBlocks(p);
+    p.onGround = true;
+  }
+
+  function topdownAimAngle() {
+    if (aimTarget && !aimTarget.e.dead) {
+      return Math.atan2(aimTarget.y - (player.y - player.h / 2), aimTarget.x - player.x);
+    }
+    return player.moveAngle === undefined ? 0 : player.moveAngle;
+  }
+
+  function updateAimTargetTopdown() {
+    if (aimMode === 'off') {
+      aimTarget = null;
+      return;
+    }
+    const cy = player.y - player.h / 2;
+    if (aimTarget && !aimTarget.e.dead) {
+      const e = aimTarget.e;
+      if (Math.hypot(e.x - player.x, e.y - e.h / 2 - cy) > 640) aimTarget = null;
+    }
+    if (aimTarget) return;
+    let best = null;
+    let bestD = 640;
+    for (const e of enemies) {
+      if (e.dead) continue;
+      const d = Math.hypot(e.x - player.x, e.y - e.h / 2 - cy);
+      if (d < bestD) { bestD = d; best = e; }
+    }
+    aimTarget = best ? targetPoint(best) : null;
+  }
+
+  function updateTopdownCamera(dt) {
+    const tx = clamp(player.x - W / 2, 0, Math.max(0, levelWidth() - W));
+    const ty = clamp(player.y - H / 2, 0, Math.max(0, levelHeight() - H));
+    camera.x = lerp(camera.x, tx, Math.min(1, dt * 6));
+    camera.y = lerp(camera.y, ty, Math.min(1, dt * 6));
+  }
+
+  function updateTopdown(dt) {
+    const p = player;
+    let ax = 0;
+    let ay = 0;
+    if (keys.left) ax -= 1;
+    if (keys.right) ax += 1;
+    if (keys.up) ay -= 1;
+    if (keys.down) ay += 1;
+    if (padMoveX) ax += padMoveX;
+    if (padMoveY) ay += padMoveY;
+    if (joy.active) { ax += joy.dx; ay += joy.dy; }
+    const len = Math.hypot(ax, ay);
+    if (len > 1) { ax /= len; ay /= len; }
+    if (Math.hypot(ax, ay) > 0.12) {
+      p.facing = ax >= 0 ? 1 : -1;
+      p.moveAngle = Math.atan2(ay, ax);
+    }
+
+    if (p.rollTime > 0) {
+      p.rollTime -= dt;
+      p.vx = Math.cos(p.rollAngle) * PLAYER.rollSpeed * 1.1;
+      p.vy = Math.sin(p.rollAngle) * PLAYER.rollSpeed * 1.1;
+      if (p.rollTime <= 0) {
+        p.vx = 0;
+        p.vy = 0;
+        if (modTier('rollSurplus')) p.surplus = 1.5;
+      }
+    } else {
+      p.vx = ax * PLAYER.speed * 0.86;
+      p.vy = ay * PLAYER.speed * 0.86;
+    }
+
+    collidePlayerTopdown(dt);
+    updateAimTargetTopdown();
+    if (p.x > runFarthest) runFarthest = p.x;
+
+    const autoShoot = aimMode === 'full' && weapon === 'rifle';
+    if ((autoShoot || keys.fire || manualFire > 0 || touchFireHeld || padFireHeld) && p.fireCd <= 0 && p.rollTime <= 0) shoot();
+
+    for (const e of enemies) enemyUpdate(e, dt);
+
+    updateCheckpoints();
+    updateHints();
+    triggerBossIfNeeded();
+    updateHazards(dt);
+    updateBullets(dt);
+    updateParticles(dt);
+    updateTopdownCamera(dt);
+
+    if (winTimer > 0) {
+      winTimer -= dt;
+      if (winTimer <= 0) {
+        state = 'win';
+        recordWin();
+      }
     }
   }
 
@@ -2881,6 +3269,11 @@
                 } else {
                   dmg = e.vulnerable > 0 ? dmg + 2 : Math.max(dmg, 2);
                 }
+              } else if (e.bossKind === 'hatchery') {
+                // 外壳很硬，只有正中的发光核心吃满伤害。
+                const dc = Math.hypot(b.x - e.x, b.y - (e.y - e.h / 2));
+                if (dc <= 92) dmg = e.vulnerable > 0 ? dmg + 2 : Math.max(dmg, 2);
+                else dmg = Math.max(1, Math.round(dmg * 0.3));
               } else {
                 // 子弹先撞到外壳，按命中高度判断是否打中胸口核心。
                 const coreY = bossCoreY(e);
@@ -3034,7 +3427,214 @@
     ctx.restore();
   }
 
+  // ---------- 俯视关渲染 ----------
+  function drawTopdownWorld() {
+    // 地板与网格
+    ctx.fillStyle = '#12211c';
+    ctx.fillRect(0, 0, levelWidth(), levelHeight());
+    ctx.strokeStyle = 'rgba(87,208,195,.07)';
+    ctx.lineWidth = 1;
+    for (let x = 0; x <= levelWidth(); x += 80) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, levelHeight());
+      ctx.stroke();
+    }
+    for (let y = 0; y <= levelHeight(); y += 80) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(levelWidth(), y);
+      ctx.stroke();
+    }
+
+    // 墙体与掩体
+    for (const b of blocks) {
+      ctx.fillStyle = '#26332c';
+      ctx.fillRect(b.x, b.y, b.w, b.h);
+      ctx.strokeStyle = 'rgba(127,174,60,.35)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2);
+    }
+
+    // 检查点
+    for (const cp of checkpoints) {
+      const cy = (cp.y || GROUND_Y) - 24;
+      ctx.strokeStyle = cp.active ? '#e8843c' : 'rgba(232,132,60,.4)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(cp.x, cy, 28, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = cp.active ? '#e8843c' : 'rgba(232,132,60,.25)';
+      ctx.beginPath();
+      ctx.arc(cp.x, cy, 12, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 拾取物
+    for (const it of pickups) {
+      if (it.taken) continue;
+      const isAmmo = it.type === 'ammo';
+      const isCache = it.type === 'cache';
+      const isWeapon = it.type === 'weapon';
+      const edge = isCache ? '#e8843c' : isWeapon ? '#9ad8ff' : isAmmo ? '#ffe0a8' : '#7dffb0';
+      const bob = Math.sin(elapsed * 3 + it.x) * 3;
+      ctx.fillStyle = 'rgba(20,32,26,.8)';
+      ctx.beginPath();
+      ctx.arc(it.x, it.y + bob, 18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = edge;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = edge;
+      ctx.font = '700 13px "PingFang SC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(isCache ? '补' : isAmmo ? '弹' : isWeapon ? '武' : '+', it.x, it.y + 5 + bob);
+    }
+
+    // 改件容器
+    if (rewardNode && !rewardNode.opened) {
+      const near = nearReward();
+      ctx.fillStyle = '#26302a';
+      ctx.beginPath();
+      ctx.arc(rewardNode.x, rewardNode.y - 26, 22, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = near ? '#ffe0a8' : '#b7e34a';
+      ctx.lineWidth = near ? 3 : 2;
+      ctx.stroke();
+      ctx.fillStyle = '#b7e34a';
+      ctx.font = '700 14px "PingFang SC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('件', rewardNode.x, rewardNode.y - 21);
+    }
+
+    // 敌人
+    for (const e of enemies) if (!e.dead) drawTopdownEnemy(e);
+
+    // 玩家
+    drawTopdownPlayer();
+
+    // 子弹
+    for (const b of bullets) {
+      ctx.fillStyle = b.color;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 粒子
+    for (const p of particles) {
+      ctx.globalAlpha = Math.max(0, p.life / p.max);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // 锁定框
+    if (aimTarget) {
+      const t = aimTarget;
+      ctx.strokeStyle = 'rgba(87,208,195,.85)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(t.x - 26, t.y - 26, 52, 52);
+    }
+  }
+
+  function drawTopdownEnemy(e) {
+    const cx = e.x;
+    const cy = e.y - e.h / 2;
+    if (e.type === 'boss') {
+      drawHatchery(e);
+      return;
+    }
+    const body = e.flash > 0 ? '#fff6dc' : e.type === 'walker' ? '#b9b09b'
+      : e.type === 'spitter' || e.type === 'researcher' ? '#c9c2ad'
+        : e.type === 'linkCell' ? '#7fae3c'
+          : e.type === 'shieldTrooper' ? '#6f7d86' : '#9fb6ae';
+    ctx.fillStyle = body;
+    ctx.beginPath();
+    ctx.arc(cx, cy, Math.max(18, e.w * 0.4), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(20,32,26,.7)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // 朝向玩家的枪口 / 盾牌
+    const a = Math.atan2((player.y - player.h / 2) - cy, player.x - cx);
+    if (e.type === 'spitter' || e.type === 'researcher' || e.type === 'sniperDrone' || e.type === 'drone') {
+      ctx.strokeStyle = '#ff9a6a';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(a) * 34, cy + Math.sin(a) * 34);
+      ctx.stroke();
+    }
+    if (e.type === 'shieldTrooper') {
+      ctx.strokeStyle = '#c9d2c6';
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 26, a - 0.9, a + 0.9);
+      ctx.stroke();
+    }
+    if (e.tele > 0) {
+      ctx.strokeStyle = 'rgba(255,122,92,.8)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 30, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    if (e.hp < e.maxHp) {
+      const w = Math.max(36, e.w * 0.8);
+      ctx.fillStyle = 'rgba(20,28,22,.7)';
+      ctx.fillRect(cx - w / 2, cy - 34, w, 5);
+      ctx.fillStyle = '#b7e34a';
+      ctx.fillRect(cx - w / 2, cy - 34, w * (e.hp / e.maxHp), 5);
+    }
+  }
+
+  function drawTopdownPlayer() {
+    const p = player;
+    const cx = p.x;
+    const cy = p.y - p.h / 2;
+    const ang = p.rollTime > 0 ? p.rollAngle : topdownAimAngle();
+
+    // 翻滚残影
+    if (p.rollTime > 0) {
+      ctx.fillStyle = 'rgba(169,238,227,.22)';
+      ctx.beginPath();
+      ctx.arc(cx - Math.cos(ang) * 22, cy - Math.sin(ang) * 22, 20, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = p.invuln > 0 ? '#a9eee3' : '#d8fff7';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 19, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#2b3a31';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    // 枪口
+    const gunColor = weapon === 'shotgun' ? '#c9a26a' : weapon === 'rail' ? '#7fb6d8' : weapon === 'grenade' ? '#a8a06a' : '#cfd8ce';
+    ctx.strokeStyle = gunColor;
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + Math.cos(ang) * 34, cy + Math.sin(ang) * 34);
+    ctx.stroke();
+    if (p.muzzle > 0) {
+      ctx.fillStyle = '#fff0b8';
+      ctx.beginPath();
+      ctx.arc(cx + Math.cos(ang) * 40, cy + Math.sin(ang) * 40, 8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
   function drawWorld() {
+    if (isTopdown()) {
+      drawTopdownWorld();
+      return;
+    }
     for (const b of blocks) {
       ctx.fillStyle = '#2b3a31';
       ctx.fillRect(b.x, b.y, b.w, b.h);
@@ -3615,6 +4215,74 @@
     ctx.fillText(e.exposedSide < 0 ? '◀ 左侧护盾收起' : '右侧护盾收起 ▶', x, y - 246);
   }
 
+  // 环形孵化心：外环硬壳 + 中心发光核心，俯视关里是唯一的圆形 Boss。
+  function drawHatchery(e) {
+    const cx = e.x;
+    const cy = e.y - e.h / 2;
+    const phase2 = e.phase === 2;
+    const pulse = 1 + Math.sin(elapsed * 3.4) * 0.06;
+
+    ctx.save();
+    ctx.translate(cx, cy);
+
+    // 外环硬壳
+    ctx.fillStyle = e.flash > 0 ? '#fff6dc' : phase2 ? '#5c6a4a' : '#4f5f45';
+    ctx.beginPath();
+    ctx.arc(0, 0, 120, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#7fae3c';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+
+    // 六个壳节
+    for (let i = 0; i < 6; i += 1) {
+      const a = (i / 6) * Math.PI * 2 + elapsed * 0.12;
+      ctx.fillStyle = '#6d7f54';
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * 96, Math.sin(a) * 96, 26, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(30,42,28,.6)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+
+    // 核心
+    const glow = ctx.createRadialGradient(0, 0, 6, 0, 0, 92);
+    glow.addColorStop(0, phase2 ? 'rgba(255,154,106,.55)' : 'rgba(183,227,74,.5)');
+    glow.addColorStop(1, 'rgba(183,227,74,0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, 92, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = phase2 ? '#ff9a6a' : '#b7e34a';
+    ctx.beginPath();
+    ctx.arc(0, 0, 46 * pulse, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#eaffb0';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.restore();
+
+    // 招式预警
+    ctx.textAlign = 'center';
+    if (e.action === 'tele') {
+      ctx.save();
+      ctx.globalAlpha = 0.3 + Math.sin(elapsed * 16) * 0.18;
+      ctx.strokeStyle = '#b7e34a';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 70 + (1 - e.actionT) * 120, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+      ctx.fillStyle = '#d8ff9a';
+      ctx.font = '600 13px "PingFang SC", sans-serif';
+      ctx.fillText(e.attack === 'spray' ? '环形酸液 · 拉开距离' : e.attack === 'pulse' ? '慢速脉冲 · 找缺口' : '投放增援', cx, cy - 138);
+    }
+    ctx.fillStyle = '#eaffb0';
+    ctx.font = '600 12px "PingFang SC", sans-serif';
+    ctx.fillText('核心', cx, cy + 4);
+  }
+
   // 铁啮：矮宽履带车 + 可旋转钻头，弱点在车体中央的动力核心。
   function drawIronchew(e) {
     const x = e.x;
@@ -3970,6 +4638,8 @@
       drawMultiarm(e);
     } else if (e.type === 'boss' && e.bossKind === 'gatekeeper') {
       drawGatekeeper(e);
+    } else if (e.type === 'boss' && e.bossKind === 'hatchery') {
+      drawHatchery(e);
     } else if (e.type === 'boss') {
       const phase2 = e.phase === 2;
       const bodyFlash = e.flash > 0 ? '#fff6dc' : '#8b958a';
@@ -4495,7 +5165,7 @@
       ctx.fillText('深绿回声', W / 2, 250);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.13', W / 2, 292);
+      ctx.fillText('灰盒可玩原型 v0.14', W / 2, 292);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('三关段落：跑图、检查点、改件三选一、两阶段 Boss', W / 2, 348);
@@ -4676,7 +5346,7 @@
     drawBackground();
     ctx.save();
     const off = shakeOffset();
-    ctx.translate(-camera.x + off.x, off.y);
+    ctx.translate(-camera.x + off.x, -camera.y + off.y);
     drawWorld();
     ctx.restore();
     drawHUD();
@@ -4852,6 +5522,8 @@
 
     if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.left = true;
     if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.right = true;
+    if (e.code === 'KeyW' || e.code === 'ArrowUp') keys.up = true;
+    if (e.code === 'KeyS' || e.code === 'ArrowDown') keys.down = true;
     if (e.code === 'KeyJ') keys.fire = true;
     if (e.code === 'KeyK' && !e.repeat) switchWeapon();
     if (e.code === 'KeyV' && !e.repeat) cycleAimMode();
@@ -4890,19 +5562,21 @@
       boss.vulnerable = 0;
       showToast('调试：第二阶段组合');
     }
-    if ((e.code === 'KeyS' || e.code === 'ArrowDown') && !e.repeat) cycleStance();
+    if ((e.code === 'KeyS' || e.code === 'ArrowDown') && !e.repeat && !isTopdown()) cycleStance();
     if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && !e.repeat) roll();
-    if ((e.code === 'Space' || e.code === 'KeyW' || e.code === 'ArrowUp') && !e.repeat) jumpBuffer = 0.12;
+    if ((e.code === 'Space' || e.code === 'KeyW' || e.code === 'ArrowUp') && !e.repeat && !isTopdown()) jumpBuffer = 0.12;
   });
 
   window.addEventListener('keyup', e => {
     if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.left = false;
     if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.right = false;
+    if (e.code === 'KeyW' || e.code === 'ArrowUp') keys.up = false;
+    if (e.code === 'KeyS' || e.code === 'ArrowDown') keys.down = false;
     if (e.code === 'KeyJ') keys.fire = false;
   });
 
   window.addEventListener('blur', () => {
-    keys.left = keys.right = keys.fire = false;
+    keys.left = keys.right = keys.up = keys.down = keys.fire = false;
     touchFireHeld = false;
     firePointerId = null;
     joy.active = false;
@@ -4926,6 +5600,7 @@
     saveGame, loadSave, saveSummary, hasSaveRecord, cycleDifficulty, isHardcore,
     loadLevel, advanceLevel, waterYAt, inWater, laserPhase,
     padSnapshot, pollGamepad, burst, validateLevel,
+    isTopdown, levelHeight, updateTopdown, pushOutOfBlocks, topdownShot,
     drawWorld, drawHUD, drawOverlay,
     get state() { return state; },
     get player() { return player; },
@@ -4977,6 +5652,8 @@
     get lives() { return lives; },
     get hardcoreLives() { return HARDCORE_LIVES; },
     get padMoveX() { return padMoveX; },
+    get padMoveY() { return padMoveY; },
+    get keys() { return keys; },
     get padFireHeld() { return padFireHeld; },
     get padDeadzone() { return PAD_DEADZONE; },
     get particles() { return particles; },
