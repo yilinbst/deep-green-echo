@@ -1,4 +1,6 @@
-/* 深绿回声 · 灰盒原型 v0.19
+/* 深绿回声 · 灰盒原型 v0.20
+ * v0.20：演出层——Boss 登场咆哮 + 闪白 + 推镜 + 黑边字幕，每关开场镜头，结局终幕逐行浮现与信号环，
+ *        全部只改渲染；quiet 重置（重生 / 检查点重连）不会重播开场镜头。
  * v0.19：音频升级——总线加压缩器 + 程序化混响 + 短延迟回声，音乐改成四层（平静 / 推进 / Boss 一阶段 /
  *        Boss 二三阶段）并按关卡换起拍音级，补上登场咆哮、胜利、失败、低血心跳、冲刺、增援与成就音效。
  * v0.18：数值平衡——用测试 harness 量化六个 Boss 的击杀耗时与受击频率，多臂实验体拆掉一条手臂后
@@ -676,6 +678,11 @@
   let settings = { volume: 4, shake: 1, flash: true, touchLayout: 'right', difficulty: 'normal', music: true };
   let lives = HARDCORE_LIVES;
   let screenFlash = 0;
+  // 演出层：黑边 + 缩放 + 字幕，只影响渲染，不改逻辑坐标与判定。
+  let cinema = null;
+  let letterbox = 0;
+  let endingT = 0;
+  let prevState = 'title';
   let pauseIndex = 0;
   let settingsIndex = 0;
   let settingsReturn = 'title';
@@ -1280,7 +1287,12 @@
     }
     state = 'play';
     applyStance('stand');
-    if (!options.quiet) showBriefing(levelIndex);
+    cinema = null;
+    if (!options.quiet) {
+      showBriefing(levelIndex);
+      // 开场镜头：黑边合上再打开，关卡名与推进目标从左侧滑入。
+      startCinema('level', 2.3, { name: currentLevel().name, sub: currentLevel().hint });
+    }
   }
 
   function makeEnemies() {
@@ -1363,6 +1375,36 @@
       });
     }
     enemies.push(boss);
+    // 登场演出：咆哮 + 闪白 + 震屏 + 黑边字幕；Boss 的 intro 计时同时负责不开火。
+    sfx('bossRoar');
+    screenFlash = Math.max(screenFlash, 0.5);
+    shake = Math.max(shake, 14);
+    startCinema('boss', boss.intro || 1.8, {
+      name: currentLevel().bossName || '大型感染体',
+      sub: '检测到大型感染信号 · 相位封锁',
+    });
+  }
+
+  // ---------- 演出 ----------
+  // 一个很轻的演出层：黑边开合、宣传语字幕、Boss 登场推镜。
+  // 只改渲染，不动相机逻辑坐标，所以判定与回归测试都不受影响。
+  function startCinema(kind, seconds, extra) {
+    cinema = Object.assign({ kind, t: seconds, max: seconds }, extra || {});
+    return cinema;
+  }
+
+  function updateCinema(dt) {
+    letterbox = lerp(letterbox, cinema ? 1 : 0, Math.min(1, dt * 7));
+    if (!cinema) return;
+    cinema.t -= dt;
+    if (cinema.t <= 0) cinema = null;
+  }
+
+  // 登场推镜：推近 5% 再回落，结束前完全归位。
+  function cinemaZoom() {
+    if (!cinema || cinema.kind !== 'boss') return 1;
+    const k = 1 - cinema.t / cinema.max;
+    return 1 + Math.sin(clamp(k, 0, 1) * Math.PI) * 0.05;
   }
 
   function bossCoreY(e) {
@@ -3195,6 +3237,11 @@
   function update(dt) {
     pollGamepad();
     elapsed += dt;
+    // 结局页的逐行浮现计时：只在刚进入结局时归零
+    if (state === 'ending' && prevState !== 'ending') endingT = 0;
+    if (state === 'ending') endingT += dt;
+    prevState = state;
+    updateCinema(dt);
     toastT = Math.max(0, toastT - dt);
     shake = Math.max(0, shake - dt * 45);
     screenFlash = Math.max(0, screenFlash - dt * 1.6);
@@ -6608,7 +6655,7 @@
       ctx.fillRect(W / 2 - lineW / 2, 208, lineW, 2);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.19', W / 2, 238);
+      ctx.fillText('灰盒可玩原型 v0.20', W / 2, 238);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('三年前，一支救援队在禁区失联；白塔封锁了整片区域。', W / 2, 288);
@@ -6702,9 +6749,38 @@
     }
 
     if (state === 'ending') {
-      ctx.fillStyle = 'rgba(6,12,10,.92)';
+      const fade = clamp(endingT / 0.8, 0, 1);
+      ctx.fillStyle = 'rgba(6,12,10,' + (0.92 * fade).toFixed(3) + ')';
       ctx.fillRect(0, 0, W, H);
+
+      // 终幕背景：向外扩散的信号环 + 上飘微尘，表示“信号正在散掉”
+      ctx.save();
+      ctx.globalAlpha = 0.22 * fade;
+      ctx.strokeStyle = '#57d0c3';
+      ctx.lineWidth = 1.5;
+      for (let i = 0; i < 5; i += 1) {
+        const r = (endingT * 70 + i * 96) % 620;
+        ctx.beginPath();
+        ctx.arc(W / 2, 300, 40 + r, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+      ctx.save();
+      for (let i = 0; i < 22; i += 1) {
+        const hx = hash01(i * 4.1);
+        const hs = hash01(i * 7.7 + 2);
+        const px = 80 + hx * (W - 160);
+        const py = H - ((endingT * (16 + hs * 26) + hs * H) % (H + 60));
+        ctx.globalAlpha = (0.15 + hs * 0.25) * fade;
+        ctx.fillStyle = i % 4 === 0 ? '#e8843c' : '#a9eee3';
+        ctx.beginPath();
+        ctx.arc(px, py, 1 + hs * 1.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
       ctx.textAlign = 'center';
+      ctx.globalAlpha = clamp((endingT - 0.15) / 0.7, 0, 1);
       ctx.fillStyle = '#a9eee3';
       ctx.font = '700 44px "PingFang SC", sans-serif';
       ctx.fillText('循环已关闭', W / 2, 176);
@@ -6717,18 +6793,23 @@
         '深绿色的回声还在远处起伏，但这次没有人被留在里面。',
       ];
       lines.forEach((line, i) => {
+        // 逐行浮现：每行比上一行晚 0.32 秒
+        ctx.globalAlpha = clamp((endingT - 0.55 - i * 0.32) / 0.55, 0, 1);
         ctx.fillStyle = i >= 4 || line === '' ? '#9faa9f' : '#e9e5d9';
         ctx.font = line === '' ? '15px "PingFang SC", sans-serif' : '19px "PingFang SC", sans-serif';
         ctx.fillText(line, W / 2, 236 + i * 36);
       });
+      ctx.globalAlpha = clamp((endingT - 2.6) / 0.6, 0, 1);
       ctx.fillStyle = 'rgba(159,170,159,.75)';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('用时 ' + Math.floor(elapsed / 60) + ' 分 ' + Math.floor(elapsed % 60) + ' 秒　倒地 ' + deaths + ' 次'
         + '　改件 ' + build.mods.length + ' 件　武器 ' + build.ownedWeapons.length + ' / ' + WEAPON_ORDER.length,
       W / 2, 470);
+      ctx.globalAlpha = 0.55 + Math.sin(elapsed * 2.6) * 0.45;
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 17px "PingFang SC", sans-serif';
       ctx.fillText('点击屏幕 / 按 Enter 回到标题', W / 2, 560);
+      ctx.globalAlpha = 1;
       return;
     }
 
@@ -6762,6 +6843,79 @@
     if (state === 'settings') {
       drawSettingsPanel();
     }
+  }
+
+  // 演出层绘制：黑边 + 字幕。Boss 登场居中标名，关卡开场左侧点名目标。
+  function drawCinema() {
+    if (state !== 'play') return;
+    if (!cinema && letterbox < 0.01) return;
+    const bar = 74 * letterbox;
+    ctx.save();
+    ctx.fillStyle = 'rgba(3,7,6,.94)';
+    ctx.fillRect(0, 0, W, bar);
+    ctx.fillRect(0, H - bar, W, bar);
+    ctx.fillStyle = 'rgba(87,208,195,.35)';
+    ctx.fillRect(0, bar - 1, W, 1);
+    ctx.fillRect(0, H - bar, W, 1);
+    ctx.restore();
+
+    if (!cinema) return;
+    const k = clamp(1 - cinema.t / cinema.max, 0, 1);
+    // 进场 0.25 淡入，收尾 0.3 淡出，中间保持可读
+    const appear = clamp(k / 0.25, 0, 1) * clamp((1 - k) / 0.3, 0, 1);
+
+    if (cinema.kind === 'boss') {
+      ctx.save();
+      ctx.globalAlpha = appear;
+      ctx.textAlign = 'center';
+      // 顶部警告条
+      ctx.fillStyle = 'rgba(255,122,92,.16)';
+      ctx.fillRect(W / 2 - 300, 96, 600, 3);
+      ctx.fillStyle = '#ff7a5c';
+      ctx.font = '600 15px "PingFang SC", sans-serif';
+      ctx.fillText('B O S S', W / 2, H / 2 - 74);
+      ctx.fillStyle = '#f4f0e2';
+      ctx.font = '700 42px "PingFang SC", sans-serif';
+      ctx.fillText(cinema.name, W / 2, H / 2 - 20);
+      ctx.fillStyle = '#ffb15c';
+      ctx.font = '600 15px "PingFang SC", sans-serif';
+      ctx.fillText(cinema.sub || '', W / 2, H / 2 + 18);
+      // 两侧速度线，强化“镜头推进”
+      ctx.strokeStyle = 'rgba(255,177,92,.45)';
+      ctx.lineWidth = 2;
+      const slide = (1 - appear) * 60;
+      for (let i = 0; i < 5; i += 1) {
+        const ly = H / 2 - 46 + i * 22;
+        ctx.beginPath();
+        ctx.moveTo(W / 2 - 340 - slide, ly);
+        ctx.lineTo(W / 2 - 240 - slide, ly);
+        ctx.moveTo(W / 2 + 240 + slide, ly);
+        ctx.lineTo(W / 2 + 340 + slide, ly);
+        ctx.stroke();
+      }
+      ctx.restore();
+      return;
+    }
+
+    // 关卡开场
+    ctx.save();
+    ctx.globalAlpha = appear;
+    const slide = (1 - clamp(k / 0.3, 0, 1)) * -46;
+    const bx = 96 + slide;
+    const by = H * 0.4;
+    ctx.fillStyle = 'rgba(87,208,195,.9)';
+    ctx.fillRect(bx, by - 26, 34, 2);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#57d0c3';
+    ctx.font = '600 13px "PingFang SC", sans-serif';
+    ctx.fillText('进入区域', bx + 44, by - 20);
+    ctx.fillStyle = '#f4f0e2';
+    ctx.font = '700 34px "PingFang SC", sans-serif';
+    ctx.fillText(cinema.name, bx, by + 20);
+    ctx.fillStyle = '#cfd8ce';
+    ctx.font = '15px "PingFang SC", sans-serif';
+    ctx.fillText(cinema.sub || '', bx, by + 48);
+    ctx.restore();
   }
 
   function drawPauseMenu() {
@@ -6846,13 +7000,22 @@
 
     drawBackground();
     ctx.save();
+    const zoom = cinemaZoom();
+    if (zoom !== 1) {
+      ctx.translate(W / 2, H / 2);
+      ctx.scale(zoom, zoom);
+      ctx.translate(-W / 2, -H / 2);
+    }
+    ctx.save();
     const off = shakeOffset();
     ctx.translate(-camera.x + off.x, -camera.y + off.y);
     drawWorld();
     ctx.restore();
+    ctx.restore();
     drawVignette();
     drawHUD();
     drawOverlay();
+    drawCinema();
 
     requestAnimationFrame(frame);
   }
@@ -7167,6 +7330,12 @@
     get platforms() { return platforms; },
     get blocks() { return blocks; },
     get winTimer() { return winTimer; },
+    get cinema() { return cinema; },
+    get letterbox() { return letterbox; },
+    get endingT() { return endingT; },
+    startCinema,
+    updateCinema,
+    cinemaZoom,
     get platformShake() { return platformShake; },
     get minionCap() { return MINION_CAP; },
     get weapon() { return weapon; },
