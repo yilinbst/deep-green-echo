@@ -1,4 +1,6 @@
-/* 深绿回声 · 灰盒原型 v0.20
+/* 深绿回声 · 灰盒原型 v0.21
+ * v0.21：元系统——存档升级到 v3（每关成绩、八项成就、中途续关快照，v2 旧档自动补齐），
+ *        标题页显示成就进度与每关最佳用时，C / 点击「继续」从最近点亮的检查点接着打。
  * v0.20：演出层——Boss 登场咆哮 + 闪白 + 推镜 + 黑边字幕，每关开场镜头，结局终幕逐行浮现与信号环，
  *        全部只改渲染；quiet 重置（重生 / 检查点重连）不会重播开场镜头。
  * v0.19：音频升级——总线加压缩器 + 程序化混响 + 短延迟回声，音乐改成四层（平静 / 推进 / Boss 一阶段 /
@@ -709,16 +711,21 @@
 
   // ---------- 存档（localStorage，缺失时静默降级） ----------
   const SAVE_KEY = 'dge.save.v1';
-  const SAVE_VERSION = 2;
+  const SAVE_VERSION = 3;
   let save = emptySave();
   let runFarthest = 0;
   let waterTick = 0;
+  // 本场 Boss 战中玩家被命中的次数，用来判定「无伤击破」
+  let bossFightHits = 0;
 
   function emptySave() {
     return {
       version: SAVE_VERSION,
       progress: { farthest: 0, checkpoints: 0, level: 0, byLevel: {} },
       stats: { wins: 0, bestTime: 0, downs: 0 },
+      records: {},       // levelId -> { clears, bestTime, bestDeaths }
+      achievements: {},  // id -> true
+      run: null,         // 中途续关快照
     };
   }
 
@@ -764,6 +771,9 @@
         bestTime: Math.round(save.stats.bestTime),
         downs: save.stats.downs,
       },
+      records: Object.assign({}, save.records),
+      achievements: Object.assign({}, save.achievements),
+      run: save.run ? JSON.parse(JSON.stringify(save.run)) : null,
     };
     try {
       store.setItem(SAVE_KEY, JSON.stringify(data));
@@ -820,6 +830,23 @@
     save.stats.wins = Math.round(numberOr(st.wins, 0, 0, 9999));
     save.stats.bestTime = numberOr(st.bestTime, 0, 0, 99999);
     save.stats.downs = Math.round(numberOr(st.downs, 0, 0, 9999));
+
+    // v3：每关成绩、成就与中途续关快照。旧档缺这些字段时按空处理，不影响原有数据。
+    const rec = data.records && typeof data.records === 'object' ? data.records : {};
+    const knownLevels = LEVELS.map(l => l.id);
+    for (const id of Object.keys(rec)) {
+      if (knownLevels.indexOf(id) < 0) continue;
+      const r = rec[id];
+      if (!r || typeof r !== 'object') continue;
+      save.records[id] = {
+        clears: Math.round(numberOr(r.clears, 0, 0, 9999)),
+        bestTime: numberOr(r.bestTime, 0, 0, 99999),
+        bestDeaths: Math.round(numberOr(r.bestDeaths, 0, 0, 9999)),
+      };
+    }
+    const ach = data.achievements && typeof data.achievements === 'object' ? data.achievements : {};
+    for (const id of ACHIEVEMENT_IDS) if (ach[id] === true) save.achievements[id] = true;
+    save.run = normalizeRun(data.run);
     return save;
   }
 
@@ -853,7 +880,159 @@
     save.stats.wins += 1;
     save.stats.bestTime = save.stats.bestTime > 0 ? Math.min(save.stats.bestTime, elapsed) : elapsed;
     recordProgress();
+    recordLevelClear();
+    // 结算类成就：零倒地、三分钟内、硬核、战役完成
+    if (deaths === 0) unlockAchievement('noDown');
+    if (elapsed <= 180) unlockAchievement('speedrun');
+    if (isHardcore()) unlockAchievement('hardcoreClear');
+    if (levelIndex >= LEVELS.length - 1) unlockAchievement('campaign');
     saveGame();
+  }
+
+  // ---------- 成就 ----------
+  const ACHIEVEMENTS = [
+    { id: 'firstBlood', name: '第一次回响', hint: '击破任意 Boss' },
+    { id: 'flawlessBoss', name: '零信号丢失', hint: '整场 Boss 战不受一次伤' },
+    { id: 'noDown', name: '没有掉线', hint: '单关零倒地通关' },
+    { id: 'speedrun', name: '信号抢占', hint: '单关 3 分钟内通关' },
+    { id: 'arsenal', name: '全频段', hint: '一局内集齐四把武器' },
+    { id: 'modded', name: '改件工程师', hint: '把一件改件升到 III 级' },
+    { id: 'hardcoreClear', name: '硬核幸存者', hint: '硬核难度通关任意关卡' },
+    { id: 'campaign', name: '循环之外', hint: '完成六关战役' },
+  ];
+  const ACHIEVEMENT_IDS = ACHIEVEMENTS.map(a => a.id);
+
+  function achievementCount() {
+    return ACHIEVEMENT_IDS.filter(id => save.achievements[id]).length;
+  }
+
+  function unlockAchievement(id) {
+    const def = ACHIEVEMENTS.find(a => a.id === id);
+    if (!def || save.achievements[id]) return false;
+    save.achievements[id] = true;
+    saveGame();
+    // 不盖掉正在显示的击杀 / 阶段提示，成就只补声音
+    if (toastT <= 0) showToast('成就解锁 · ' + def.name);
+    sfx('achievement');
+    return true;
+  }
+
+  // 每关独立成绩：通关次数、最佳用时、最少倒地。
+  function recordLevelClear() {
+    const id = currentLevel().id;
+    const rec = save.records[id] || { clears: 0, bestTime: 0, bestDeaths: 0 };
+    rec.clears += 1;
+    if (!rec.bestTime || elapsed < rec.bestTime) rec.bestTime = elapsed;
+    if (!rec.bestDeaths || deaths < rec.bestDeaths) rec.bestDeaths = deaths;
+    save.records[id] = rec;
+    return rec;
+  }
+
+  function bestTimeText(seconds) {
+    if (!(seconds > 0)) return '--';
+    return Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0');
+  }
+
+  // ---------- 中途续关 ----------
+  // 检查点激活 / 进关时把「关卡 + 检查点 + Build + 用时」写成快照，标题页可直接续上。
+  function runSnapshot(cpIndex) {
+    return {
+      level: levelIndex,
+      cp: cpIndex,
+      elapsed: Math.round(elapsed * 10) / 10,
+      lives: lives,
+      weapon: weapon,
+      build: {
+        mods: build.mods.slice(),
+        relic: build.relic,
+        recycle: build.recycle,
+        kills: build.kills,
+        weaponMk: Object.assign({}, build.weaponMk),
+        ownedWeapons: build.ownedWeapons.slice(),
+      },
+    };
+  }
+
+  function snapshotRun(cpIndex) {
+    save.run = runSnapshot(cpIndex);
+    saveGame();
+    return save.run;
+  }
+
+  // 退出到标题时记录一次：有检查点就从最近点亮的检查点续，没有就从关卡起点续。
+  function saveRunOnExit() {
+    if (state !== 'play') return false;
+    const idx = checkpoints.reduce((best, cp, i) => (cp.active ? i : best), -1);
+    return !!snapshotRun(idx);
+  }
+
+  function clearRun() {
+    if (!save.run) return false;
+    save.run = null;
+    saveGame();
+    return true;
+  }
+
+  // 读档时逐项校验快照，任何字段非法都退回安全值，坏档不会把玩家卡在空气里。
+  function normalizeRun(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const level = Math.round(numberOr(raw.level, -1, -1, LEVELS.length - 1));
+    if (level < 0) return null;
+    const b = raw.build && typeof raw.build === 'object' ? raw.build : {};
+    const mk = b.weaponMk && typeof b.weaponMk === 'object' ? b.weaponMk : {};
+    const mkOf = w => Math.round(numberOr(mk[w], 1, 1, 3));
+    const owned = Array.isArray(b.ownedWeapons) ? b.ownedWeapons.filter(w => WEAPONS[w]) : [];
+    return {
+      level,
+      cp: Math.round(numberOr(raw.cp, -1, -1, 9)),
+      elapsed: numberOr(raw.elapsed, 0, 0, 99999),
+      lives: Math.round(numberOr(raw.lives, HARDCORE_LIVES, 0, HARDCORE_LIVES)),
+      weapon: WEAPONS[raw.weapon] ? raw.weapon : 'rifle',
+      build: {
+        mods: Array.isArray(b.mods) ? b.mods.filter(id => MOD_POOL.some(m => m.id === id)).slice(0, MOD_SLOTS) : [],
+        relic: b.relic === FIRST_RELIC.id ? b.relic : null,
+        recycle: Math.round(numberOr(b.recycle, 0, 0, 3)),
+        kills: Math.round(numberOr(b.kills, 0, 0, 99999)),
+        weaponMk: { rifle: mkOf('rifle'), shotgun: mkOf('shotgun'), rail: mkOf('rail'), grenade: mkOf('grenade') },
+        ownedWeapons: owned.length ? owned : ['rifle', 'shotgun'],
+      },
+    };
+  }
+
+  // 从快照恢复：按关卡重置，再套回 Build 与检查点位置。
+  function resumeRun() {
+    const snap = save.run;
+    if (!snap) return false;
+    levelIndex = clamp(snap.level, 0, LEVELS.length - 1);
+    resetGame({ preserveBuild: false, quiet: true });
+    build = makeBuild();
+    build.mods = snap.build.mods.slice();
+    build.relic = snap.build.relic;
+    build.recycle = snap.build.recycle;
+    build.kills = snap.build.kills;
+    build.weaponMk = Object.assign({}, snap.build.weaponMk);
+    build.ownedWeapons = snap.build.ownedWeapons.slice();
+    weapon = snap.build.ownedWeapons.includes(snap.weapon) ? snap.weapon : 'rifle';
+    ammo = WEAPONS.shotgun.startAmmo;
+    railAmmo = build.ownedWeapons.includes('rail') ? WEAPONS.rail.startAmmo : 0;
+    grenadeAmmo = build.ownedWeapons.includes('grenade') ? WEAPONS.grenade.startAmmo : 0;
+    // 已经把检查点走过的那几个重新点亮，重生点才是对的
+    const cpIndex = clamp(snap.cp, -1, checkpoints.length - 1);
+    for (let i = 0; i <= cpIndex; i += 1) checkpoints[i].active = true;
+    const at = cpIndex >= 0 ? checkpoints[cpIndex] : null;
+    player.x = at ? at.x : currentLevel().spawn.x;
+    player.y = at ? at.y : currentLevel().spawn.y;
+    player.hp = player.maxHp;
+    player.invuln = 1.5;
+    elapsed = snap.elapsed;
+    runFarthest = player.x;
+    lives = snap.lives || HARDCORE_LIVES;
+    camera.x = clamp(player.x - W / 2, 0, Math.max(0, levelWidth() - W));
+    camera.y = isTopdown() ? clamp(player.y - H / 2, 0, Math.max(0, levelHeight() - H)) : 0;
+    state = 'play';
+    showToast('从上次进度继续 · 第 ' + (levelIndex + 1) + ' 关');
+    snapshotRun(cpIndex);
+    return true;
   }
 
   function volumeGain() {
@@ -1109,6 +1288,8 @@
     } else if (item.id === 'restart') {
       resetGame();
     } else if (item.id === 'title') {
+      // 回标题前把“最近的检查点”存成续关快照
+      saveRunOnExit();
       resetGame();
       state = 'title';
     }
@@ -1375,6 +1556,8 @@
       });
     }
     enemies.push(boss);
+    // 本场 Boss 战重新计伤，用于「无伤击破」成就
+    bossFightHits = 0;
     // 登场演出：咆哮 + 闪白 + 震屏 + 黑边字幕；Boss 的 intro 计时同时负责不开火。
     sfx('bossRoar');
     screenFlash = Math.max(screenFlash, 0.5);
@@ -2298,6 +2481,7 @@
     addWeaponAmmo(w, WEAPONS[w].pickup);
     weapon = w;
     showToast((had ? '补充：' : '获得武器：') + weaponName(w) + ' · ' + ammoText(w));
+    if (build.ownedWeapons.length >= WEAPON_ORDER.length) unlockAchievement('arsenal');
     return true;
   }
 
@@ -2434,6 +2618,8 @@
     if (rewardNode) rewardNode.opened = true;
     rewardPanel = null;
     state = 'play';
+    // 任意家族升到 III 级即解锁「改件工程师」
+    if (Object.keys(MOD_FAMILIES).some(f => modTier(f) === 3)) unlockAchievement('modded');
     return true;
   }
 
@@ -3122,6 +3308,7 @@
     player.invuln = 1.1;
     shake = Math.max(shake, 13);
     if (settings.flash) screenFlash = 0.2;
+    if (bossArena.active && !bossArena.cleared) bossFightHits += 1;
     sfx('hurt');
     // 只剩一格血时补一声心跳，提醒玩家进入危险区间
     if (!isHardcore() && player.hp === 1) sfx('lowHealth');
@@ -3159,6 +3346,7 @@
     if (isHardcore() && lives <= 0) {
       state = 'gameover';
       sfx('gameover');
+      clearRun();
       return;
     }
     player.x = cp ? cp.x : LEVEL_1.spawn.x;
@@ -3363,6 +3551,8 @@
         state = levelIndex >= LEVELS.length - 1 ? 'ending' : 'win';
         sfx('victory');
         recordWin();
+        // 打完最后一关，这局的续关快照就完成了
+        if (levelIndex >= LEVELS.length - 1) clearRun();
       }
     }
 
@@ -3431,7 +3621,8 @@
       sfx('checkpoint');
       recordProgress();
       save.progress.checkpoints = Math.max(save.progress.checkpoints, checkpoints.filter(c => c.active).length);
-      saveGame();
+      // 顺手更新中途续关快照：下次直接从“上一个点亮的检查点”续上
+      snapshotRun(checkpoints.indexOf(cp));
       burst(cp.x, isTopdown() ? (cp.y || GROUND_Y) - 24 : GROUND_Y - 70, '#e8843c', 18, 180);
     }
   }
@@ -3567,6 +3758,8 @@
         state = levelIndex >= LEVELS.length - 1 ? 'ending' : 'win';
         sfx('victory');
         recordWin();
+        // 打完最后一关，这局的续关快照就完成了
+        if (levelIndex >= LEVELS.length - 1) clearRun();
       }
     }
   }
@@ -3637,6 +3830,8 @@
       build.weaponMk[weapon] = Math.min(3, before + 1);
       winTimer = 1.8;
       showToast(currentLevel().bossName + ' 已沉默 · ' + weaponName(weapon) + mkTag(weapon));
+      unlockAchievement('firstBlood');
+      if (bossFightHits === 0) unlockAchievement('flawlessBoss');
     }
   }
 
@@ -6655,15 +6850,19 @@
       ctx.fillRect(W / 2 - lineW / 2, 208, lineW, 2);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.20', W / 2, 238);
+      ctx.fillText('灰盒可玩原型 v0.21', W / 2, 238);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('三年前，一支救援队在禁区失联；白塔封锁了整片区域。', W / 2, 288);
       ctx.fillText('你带着回声接收器进去，六关之后才能关掉那段循环。', W / 2, 314);
-      if (hasSaveRecord()) {
+      if (hasSaveRecord() || achievementCount() > 0) {
         ctx.fillStyle = '#a9eee3';
         ctx.font = '600 14px "PingFang SC", sans-serif';
-        ctx.fillText(saveSummary(), W / 2, 352);
+        ctx.fillText(saveSummary(), W / 2, 344);
+        ctx.fillStyle = '#b7e34a';
+        ctx.font = '600 13px "PingFang SC", sans-serif';
+        ctx.fillText('成就 ' + achievementCount() + ' / ' + ACHIEVEMENTS.length
+          + (save.run ? '　·　可用 C 从上次检查点续关' : ''), W / 2, 366);
       }
       ctx.fillStyle = '#cfd8ce';
       ctx.font = '14px "PingFang SC", sans-serif';
@@ -6690,6 +6889,30 @@
         ctx.fillText((open ? '' : '锁 ') + '第 ' + (i + 1) + ' 关', r.x + r.w / 2, r.y + 20);
         ctx.font = '11px "PingFang SC", sans-serif';
         ctx.fillText(LEVELS[i].name.replace(/^第.关 · /, ''), r.x + r.w / 2, r.y + 36);
+        // 有成绩就压在右上角，展示每关最佳用时
+        const rec = save.records[LEVELS[i].id];
+        if (rec && rec.bestTime > 0) {
+          ctx.textAlign = 'right';
+          ctx.fillStyle = on ? '#ffe0a8' : 'rgba(232,132,60,.8)';
+          ctx.font = '600 10px "PingFang SC", sans-serif';
+          ctx.fillText(bestTimeText(rec.bestTime), r.x + r.w - 8, r.y + 16);
+          ctx.textAlign = 'center';
+        }
+      }
+
+      // 中途续关：只在有快照时出现
+      if (save.run) {
+        const rr2 = TITLE_UI.resume;
+        ctx.fillStyle = 'rgba(232,132,60,.16)';
+        rr(rr2.x, rr2.y, rr2.w, rr2.h, 8);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(232,132,60,.75)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.fillStyle = '#ffbd86';
+        ctx.font = '600 14px "PingFang SC", sans-serif';
+        ctx.fillText('继续：第 ' + (save.run.level + 1) + ' 关 · '
+          + (save.run.cp >= 0 ? '检查点 ' + (save.run.cp + 1) : '关卡起点') + '（C / 点击）', W / 2, rr2.y + 22);
       }
 
       ctx.fillStyle = '#e8843c';
@@ -7040,11 +7263,14 @@
   const TITLE_UI = {
     settings: { x: W / 2 - 120, y: 596, w: 240, h: 38 },
     difficulty: { x: W / 2 - 190, y: 640, w: 380, h: 32 },
+    resume: { x: W / 2 - 180, y: 504, w: 360, h: 34 },
   };
 
   function startFromTitle() {
     if (state !== 'title') return false;
     levelIndex = clamp(selectedLevel, 0, LEVELS.length - 1);
+    // 全新一局：旧的中途快照作废
+    clearRun();
     resetGame();
     return true;
   }
@@ -7061,6 +7287,10 @@
       }
       if (pointInRect(p.x, p.y, TITLE_UI.difficulty)) {
         cycleDifficulty();
+        return;
+      }
+      if (save.run && pointInRect(p.x, p.y, TITLE_UI.resume)) {
+        resumeRun();
         return;
       }
       for (let i = 0; i < LEVELS.length; i += 1) {
@@ -7173,6 +7403,8 @@
     resumeAudio();
     if (state === 'title' && e.code === 'KeyO') { openSettings('title'); return; }
     if (state === 'title' && e.code === 'KeyH') { cycleDifficulty(); return; }
+    // 标题页：有中途快照时按 C 直接从上次的检查点续上
+    if (state === 'title' && e.code === 'KeyC' && save.run) { resumeRun(); return; }
     // 标题页关卡选择：左右移动，Enter / Space 开始。
     if (state === 'title' && (e.code === 'ArrowLeft' || e.code === 'KeyA')) {
       selectedLevel = clamp(selectedLevel - 1, 0, unlockedLevels() - 1);
@@ -7375,6 +7607,15 @@
     get joy() { return joy; },
     get save() { return save; },
     get storageKey() { return SAVE_KEY; },
+    get achievements() { return ACHIEVEMENTS; },
+    get achievementState() { return save.achievements; },
+    get records() { return save.records; },
+    get runState() { return save.run; },
+    achievementCount,
+    unlockAchievement,
+    snapshotRun,
+    resumeRun,
+    clearRun,
     get lives() { return lives; },
     get hardcoreLives() { return HARDCORE_LIVES; },
     get padMoveX() { return padMoveX; },
