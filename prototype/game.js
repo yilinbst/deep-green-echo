@@ -138,7 +138,9 @@
   const VOLUME_STEPS = 5;
   const VOLUME_GAIN = 0.5;
   const SHAKE_LEVELS = [0, 0.5, 1];
-  let settings = { volume: 4, shake: 1, flash: true, touchLayout: 'right' };
+  const HARDCORE_LIVES = 3;
+  let settings = { volume: 4, shake: 1, flash: true, touchLayout: 'right', difficulty: 'normal' };
+  let lives = HARDCORE_LIVES;
   let screenFlash = 0;
   let pauseIndex = 0;
   let settingsIndex = 0;
@@ -157,6 +159,7 @@
     { id: 'shake', label: '震屏强度' },
     { id: 'flash', label: '受击闪白' },
     { id: 'touchLayout', label: '触屏布局' },
+    { id: 'difficulty', label: '难度' },
     { id: 'back', label: '返回' },
   ];
 
@@ -201,6 +204,7 @@
         shake: settings.shake,
         flash: settings.flash,
         touchLayout: settings.touchLayout,
+        difficulty: settings.difficulty,
       },
       muted: muted,
       progress: {
@@ -246,6 +250,7 @@
     settings.shake = SHAKE_LEVELS.indexOf(s.shake) >= 0 ? s.shake : settings.shake;
     settings.flash = typeof s.flash === 'boolean' ? s.flash : settings.flash;
     settings.touchLayout = s.touchLayout === 'left' || s.touchLayout === 'right' ? s.touchLayout : settings.touchLayout;
+    settings.difficulty = s.difficulty === 'hardcore' ? 'hardcore' : s.difficulty === 'normal' ? 'normal' : settings.difficulty;
     muted = typeof data.muted === 'boolean' ? data.muted : false;
 
     const p = data.progress && typeof data.progress === 'object' ? data.progress : {};
@@ -324,7 +329,19 @@
     if (id === 'shake') return settings.shake === 0 ? '关' : settings.shake === 0.5 ? '半' : '全';
     if (id === 'flash') return settings.flash ? '开' : '关';
     if (id === 'touchLayout') return settings.touchLayout === 'right' ? '右手' : '左手';
+    if (id === 'difficulty') return isHardcore() ? '硬核 · 一击倒地 / ' + HARDCORE_LIVES + ' 命' : '普通';
     return '';
+  }
+
+  function isHardcore() {
+    return settings.difficulty === 'hardcore';
+  }
+
+  function cycleDifficulty() {
+    settings.difficulty = isHardcore() ? 'normal' : 'hardcore';
+    saveGame();
+    showToast(isHardcore() ? '难度：硬核 · 一击倒地，共 ' + HARDCORE_LIVES + ' 命' : '难度：普通');
+    return settings.difficulty;
   }
 
   function movePause(dir) {
@@ -383,6 +400,8 @@
     } else if (item.id === 'touchLayout') {
       settings.touchLayout = settings.touchLayout === 'right' ? 'left' : 'right';
       layoutTouch();
+    } else if (item.id === 'difficulty') {
+      cycleDifficulty();
     }
     saveGame();
     return true;
@@ -454,6 +473,7 @@
     aimTarget = null;
     elapsed = 0;
     runFarthest = 0;
+    lives = HARDCORE_LIVES;
     toastT = 0;
     state = 'play';
     applyStance('stand');
@@ -1213,8 +1233,10 @@
     if (player.rollTime > 0.20 && player.rollTime < 0.44) return;
 
     let dmg = n;
+    // 硬核：任何命中都直接倒地，护盾类改件只影响普通难度。
+    if (isHardcore()) dmg = player.hp;
     // 险境直觉：受击后开出一个 2 秒窗口，窗口内的下一次伤害减 1。
-    if (hasMod('dangerInstinct') && player.guardWindow > 0) {
+    if (hasMod('dangerInstinct') && player.guardWindow > 0 && !isHardcore()) {
       dmg = Math.max(0, dmg - 1);
       player.guardWindow = 0;
       if (dmg === 0) showToast('险境直觉：吸收 1 点伤害');
@@ -1234,6 +1256,7 @@
 
     if (player.hp <= 0) {
       player.hp = 0;
+      if (isHardcore()) lives = Math.max(0, lives - 1);
       state = 'dead';
       deadTimer = 1.1;
     }
@@ -1253,6 +1276,11 @@
     deaths += 1;
     save.stats.downs += 1;
     saveGame();
+    // 硬核：命数耗尽就停在结算页，不再回场。
+    if (isHardcore() && lives <= 0) {
+      state = 'gameover';
+      return;
+    }
     player.x = cp ? cp.x : 160;
     player.y = GROUND_Y;
     player.vx = 0;
@@ -2261,6 +2289,12 @@
     const mkLabel = build.weaponMk[weapon] >= 2 ? ' MK II' : '';
     ctx.fillText(weapon === 'rifle' ? '脉冲步枪 · 无限' + mkLabel : '弧光散射 · ' + ammo + ' 发' + mkLabel, 26, 62);
 
+    if (isHardcore()) {
+      ctx.fillStyle = lives > 1 ? '#ff9a6a' : '#ff5f4a';
+      ctx.font = '600 13px "PingFang SC", sans-serif';
+      ctx.fillText('硬核 · 命 ' + lives + ' / ' + HARDCORE_LIVES, 26 + player.maxHp * 40 + 6, 35);
+    }
+
     const stanceName = player.stance === 'stand' ? '站' : player.stance === 'crouch' ? '蹲' : '卧';
     ctx.fillStyle = '#9faa9f';
     ctx.fillText('姿态：' + stanceName + (player.rollTime > 0 ? ' · 翻滚' : ''), 26, 86);
@@ -2561,6 +2595,9 @@
       ctx.fillStyle = '#57d0c3';
       ctx.font = '600 14px "PingFang SC", sans-serif';
       ctx.fillText('设置（O / 点击这里）', W / 2, 628);
+      ctx.fillStyle = isHardcore() ? '#ff9a6a' : '#9faa9f';
+      ctx.font = '600 13px "PingFang SC", sans-serif';
+      ctx.fillText(isHardcore() ? '难度：硬核 · 一击倒地 / ' + HARDCORE_LIVES + ' 命（H 切换）' : '难度：普通（H 切换）', W / 2, 666);
       return;
     }
 
@@ -2574,6 +2611,31 @@
       ctx.fillStyle = '#e9e5d9';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText(anyCheckpoint() ? '正在从检查点重新连接…' : '正在重新连接…', W / 2, H / 2 + 34);
+      if (isHardcore()) {
+        ctx.fillStyle = '#ff9a6a';
+        ctx.font = '600 15px "PingFang SC", sans-serif';
+        ctx.fillText('硬核 · 剩余命数 ' + lives + ' / ' + HARDCORE_LIVES, W / 2, H / 2 + 68);
+      }
+      return;
+    }
+
+    if (state === 'gameover') {
+      ctx.fillStyle = 'rgba(30,8,8,.88)';
+      ctx.fillRect(0, 0, W, H);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#ff8a6a';
+      ctx.font = '700 42px "PingFang SC", sans-serif';
+      ctx.fillText('信号彻底中断', W / 2, 268);
+      ctx.fillStyle = '#e9e5d9';
+      ctx.font = '17px "PingFang SC", sans-serif';
+      ctx.fillText('硬核模式 · ' + HARDCORE_LIVES + ' 条命已用尽', W / 2, 314);
+      ctx.fillStyle = '#9faa9f';
+      ctx.font = '15px "PingFang SC", sans-serif';
+      ctx.fillText('用时 ' + Math.floor(elapsed / 60) + ' 分 ' + Math.floor(elapsed % 60) + ' 秒　倒地 ' + deaths + ' 次　最远 '
+        + Math.round((runFarthest / LEVEL_W) * 100) + '%', W / 2, 356);
+      ctx.fillStyle = '#e8843c';
+      ctx.font = '600 17px "PingFang SC", sans-serif';
+      ctx.fillText('点击屏幕 / 按 R 重新开始　Esc 回到标题', W / 2, 440);
       return;
     }
 
@@ -2722,9 +2784,14 @@
         openSettings('title');
         return;
       }
+      if (pointInRect(p.x, p.y, { x: W / 2 - 190, y: 646, w: 380, h: 34 })) {
+        cycleDifficulty();
+        return;
+      }
       resetGame();
       return;
     }
+    if (state === 'gameover') { resetGame(); return; }
     if (state === 'win') { resetGame(); return; }
     if (state === 'dead') { respawn(); return; }
     if (state === 'pause') {
@@ -2819,6 +2886,8 @@
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
     resumeAudio();
     if (state === 'title' && e.code === 'KeyO') { openSettings('title'); return; }
+    if (state === 'title' && e.code === 'KeyH') { cycleDifficulty(); return; }
+    if (state === 'gameover' && e.code === 'Escape') { resetGame(); state = 'title'; return; }
     if (startFromTitle()) return;
     if (e.code === 'KeyM' && !e.repeat) { toggleMute(); return; }
     if (e.code === 'KeyR') { resetGame(); return; }
@@ -2918,7 +2987,7 @@
     sfx, toggleMute, resumeAudio,
     openPause, movePause, activatePause, openSettings, moveSettings, adjustSetting, activateSettings,
     settingsValue, volumeGain, shakeOffset, layoutTouch,
-    saveGame, loadSave, saveSummary, hasSaveRecord,
+    saveGame, loadSave, saveSummary, hasSaveRecord, cycleDifficulty, isHardcore,
     drawWorld, drawHUD, drawOverlay,
     get state() { return state; },
     get player() { return player; },
@@ -2956,6 +3025,8 @@
     get joy() { return joy; },
     get save() { return save; },
     get storageKey() { return SAVE_KEY; },
+    get lives() { return lives; },
+    get hardcoreLives() { return HARDCORE_LIVES; },
   };
 
   // 初始化

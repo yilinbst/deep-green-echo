@@ -74,7 +74,7 @@ test('暂停菜单：继续、进设置、回标题', () => {
   api.activatePause();
   assert.equal(api.state, 'settings');
 
-  api.moveSettings(5);
+  api.moveSettings(api.settingsItems.length - 1);
   assert.equal(api.settingsItems[api.settingsIndex].id, 'back');
   api.activateSettings();
   assert.equal(api.state, 'pause', '从暂停进的设置应回到暂停');

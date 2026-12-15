@@ -33,7 +33,7 @@ test('首次启动没有存档时用默认设置，写档结构完整', () => {
   assert.equal(api.saveGame(), true);
   const raw = readRaw(api);
   assert.equal(raw.version, 1);
-  assert.deepEqual(raw.settings, { volume: 4, shake: 1, flash: true, touchLayout: 'right' });
+  assert.deepEqual(raw.settings, { volume: 4, shake: 1, flash: true, touchLayout: 'right', difficulty: 'normal' });
   assert.equal(raw.muted, false);
   assert.deepEqual(raw.progress, { farthest: 0, checkpoints: 0 });
   assert.deepEqual(raw.stats, { wins: 0, bestTime: 0, downs: 0 });
@@ -53,7 +53,7 @@ test('设置与静音改动立即落盘，并在下次启动时恢复', () => {
   api.toggleMute();                 // M 键静音也要落盘
 
   const raw = readRaw(api);
-  assert.deepEqual(raw.settings, { volume: 3, shake: 0, flash: false, touchLayout: 'left' });
+  assert.deepEqual(raw.settings, { volume: 3, shake: 0, flash: false, touchLayout: 'left', difficulty: 'normal' });
   assert.equal(raw.muted, true);
 
   const again = loadGame({ localStorage: api.storage });
