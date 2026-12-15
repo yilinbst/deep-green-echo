@@ -1,4 +1,7 @@
-/* 深绿回声 · 灰盒原型 v0.16
+/* 深绿回声 · 灰盒原型 v0.17
+ * v0.17：程序化美术升级——玩家 / 敌人 / 六个 Boss 全部改成多层剪影 + 竖直渐变 + 描边 + 边缘光，
+ *        场地方块与平台加材质接缝、铆钉与投影，背景补山脊受光线、呼吸窗户、漂移雾气与孢子尘，
+ *        标题页加呼吸光斑、扫描线与上飘信号尘；仍然不引入任何位图资产。
  * v0.16：战役收尾——标题页剧情引子 + 六关开场无线电简报（非阻塞）、标题页关卡选择（已解锁才能进）、
  *        程序化背景音乐（Boss 战换音阶，可单独关闭）、横屏手机适配与安全区，每关一套主题配色 + 暗角。
  * v0.15：第六关「最后的救援」与结局——信号塔 / 生态核心 / 坍塌通道，复用全部既有机制；
@@ -3626,6 +3629,99 @@
     ctx.closePath();
   }
 
+  // ---------- 程序化美术辅助 ----------
+  // 全项目不引入位图，所有明暗、描边、发光都在 Canvas 上现画：
+  // 统一走 hex -> rgb 的明暗推导，避免到处手写颜色导致同一物体明暗不连贯。
+  function hexToRgb(hex) {
+    const v = parseInt(hex.slice(1), 16);
+    return { r: (v >> 16) & 255, g: (v >> 8) & 255, b: v & 255 };
+  }
+
+  function shade(hex, amt) {
+    if (typeof hex !== 'string' || hex[0] !== '#') return hex;
+    const c = hexToRgb(hex);
+    const t = amt < 0 ? 0 : 255;
+    const k = Math.abs(amt);
+    const mixc = v => Math.round(v + (t - v) * k);
+    return 'rgb(' + mixc(c.r) + ',' + mixc(c.g) + ',' + mixc(c.b) + ')';
+  }
+
+  function alpha(hex, a) {
+    if (typeof hex !== 'string' || hex[0] !== '#') return hex;
+    const c = hexToRgb(hex);
+    return 'rgba(' + c.r + ',' + c.g + ',' + c.b + ',' + a + ')';
+  }
+
+  // 竖直渐变：上方受天光，下方压暗，是这一版所有“实体”的基础打光。
+  function vgrad(y1, y2, top, bottom) {
+    const g = ctx.createLinearGradient(0, y1, 0, y2);
+    g.addColorStop(0, top);
+    g.addColorStop(1, bottom);
+    return g;
+  }
+
+  // 圆角板：渐变填充 + 一圈压暗描边 + 顶缘高光，替代原来的纯色 fillRect。
+  function plate(x, y, w, h, r, base, edgeAlpha) {
+    ctx.fillStyle = vgrad(y, y + h, shade(base, 0.16), shade(base, -0.34));
+    rr(x, y, w, h, r);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(6,12,10,' + (edgeAlpha === undefined ? 0.5 : edgeAlpha) + ')';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = alpha(shade(base, 0.55), 0.5);
+    ctx.fillRect(x + 3, y + 2, Math.max(0, w - 6), 2);
+  }
+
+  // 地面接触阴影：让所有贴地物体“站住”，而不是飘在背景上。
+  function groundShadow(x, y, w, a) {
+    ctx.save();
+    ctx.globalAlpha = a === undefined ? 0.3 : a;
+    ctx.fillStyle = '#050a08';
+    ctx.beginPath();
+    ctx.ellipse(x, y - 4, w, Math.max(4, w * 0.16), 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // 边缘光：沿物体受光一侧画一条细高光，剪影立刻有体积。
+  function rimLight(x, y, w, h, color, side) {
+    ctx.save();
+    ctx.globalAlpha = 0.55;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    if (side === 'right') {
+      ctx.moveTo(x + w - 2, y + 6);
+      ctx.lineTo(x + w - 2, y + h - 6);
+    } else {
+      ctx.moveTo(x + 2, y + 6);
+      ctx.lineTo(x + 2, y + h - 6);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 发光球：核心、眼睛、灯都用它，避免每处重复写 radialGradient。
+  function glowBall(x, y, r, color, intensity) {
+    const g = ctx.createRadialGradient(x, y, r * 0.15, x, y, r * 3);
+    const a = intensity === undefined ? 0.4 : intensity;
+    const c = hexToRgb(color[0] === '#' ? color : '#ffffff');
+    g.addColorStop(0, 'rgba(' + c.r + ',' + c.g + ',' + c.b + ',' + a + ')');
+    g.addColorStop(1, 'rgba(' + c.r + ',' + c.g + ',' + c.b + ',0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x - r * 3, y - r * 3, r * 6, r * 6);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 确定性伪随机：远景碎屑每帧重算也不会跳动，纯函数不受 Math.random 影响。
+  function hash01(n) {
+    const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+    return s - Math.floor(s);
+  }
+
   // 每关一套配色：灰盒阶段只做氛围区分，不替换图形结构。
   const THEMES = {
     'level-1': { top: '#101b17', mid: '#182720', bottom: '#0d1411', glow: 'rgba(120,190,170,.18)', far: '#16231d', near: '#1b2a23', ground: '#2b3a31', edge: '#6f8d78', win: 'rgba(87,208,195,.10)' },
@@ -3656,42 +3752,94 @@
     ctx.fillStyle = gl;
     ctx.fillRect(0, 0, W, H);
 
-    // 远山
+    // 天幕上的信号残影：几圈很淡的同心弧，暗示“回声”还在回传。
+    ctx.save();
+    ctx.globalAlpha = 0.16;
+    ctx.strokeStyle = th.edge;
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 4; i += 1) {
+      ctx.beginPath();
+      ctx.arc(W * 0.68, H * 0.18, 170 + i * 66 + Math.sin(elapsed * 0.6 + i) * 7, Math.PI * 0.1, Math.PI * 0.9);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // 远山：山体压暗，山脊单独描一条受光线
     const off1 = -(camera.x * 0.12) % 900;
-    ctx.fillStyle = th.far;
     for (let i = -1; i < 4; i++) {
       const bx = off1 + i * 900;
-      ctx.beginPath();
-      ctx.moveTo(bx, 610);
-      ctx.lineTo(bx + 260, 300);
-      ctx.lineTo(bx + 500, 610);
-      ctx.closePath();
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(bx + 360, 610);
-      ctx.lineTo(bx + 640, 360);
-      ctx.lineTo(bx + 900, 610);
-      ctx.closePath();
-      ctx.fill();
+      const peaks = [[bx, 610, bx + 260, 300, bx + 500, 610], [bx + 360, 610, bx + 640, 360, bx + 900, 610]];
+      peaks.forEach(([x1, y1, x2, y2, x3, y3], k) => {
+        ctx.fillStyle = vgrad(y2, y1 + 10, shade(th.far, 0.1), shade(th.far, -0.55));
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.lineTo(x3, y3);
+        ctx.closePath();
+        ctx.fill();
+        ctx.save();
+        ctx.globalAlpha = 0.5;
+        ctx.strokeStyle = th.edge;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(x2, y2 + 4);
+        ctx.lineTo(x1 + 90, 610);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(x2, y2 + 4);
+        ctx.lineTo(x3 - 70, 610);
+        ctx.stroke();
+        ctx.restore();
+      });
     }
 
-    // 中景废墟
+    // 中景废墟：楼体带渐变，窗户按时间轻微呼吸
     const off2 = -(camera.x * 0.32) % 760;
     for (let i = -1; i < 4; i++) {
       const bx = off2 + i * 760;
-      ctx.fillStyle = th.near;
-      ctx.fillRect(bx + 60, 380, 120, 270);
-      ctx.fillRect(bx + 220, 440, 90, 210);
-      ctx.fillRect(bx + 360, 340, 150, 310);
-      ctx.fillStyle = th.win;
-      ctx.fillRect(bx + 90, 420, 12, 26);
-      ctx.fillRect(bx + 140, 470, 12, 26);
-      ctx.fillRect(bx + 390, 390, 14, 30);
+      const towers = [[bx + 60, 380, 120, 270], [bx + 220, 440, 90, 210], [bx + 360, 340, 150, 310]];
+      towers.forEach(([x, y, w, h], k) => {
+        ctx.fillStyle = vgrad(y, y + h, shade(th.near, 0.08), shade(th.near, -0.5));
+        ctx.fillRect(x, y, w, h);
+        ctx.fillStyle = alpha(th.edge, 0.25);
+        ctx.fillRect(x, y, w, 2);
+        ctx.fillStyle = th.win;
+        for (let r = 0; r < Math.floor(h / 46); r += 1) {
+          for (let c = 0; c < Math.floor(w / 44); c += 1) {
+            const lit = Math.sin(elapsed * 0.8 + i * 3 + k * 5 + r * 2 + c) > 0.4;
+            if (!lit) continue;
+            ctx.fillRect(x + 16 + c * 44, y + 26 + r * 46, 12, 24);
+          }
+        }
+      });
+      // 天线剪影
+      ctx.strokeStyle = shade(th.near, -0.3);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(bx + 430, 340);
+      ctx.lineTo(bx + 430, 300);
+      ctx.stroke();
+      ctx.fillStyle = Math.sin(elapsed * 2.2 + i) > 0 ? '#ff7a5c' : 'rgba(255,122,92,.25)';
+      ctx.beginPath();
+      ctx.arc(bx + 430, 298, 3, 0, Math.PI * 2);
+      ctx.fill();
     }
 
-    // 近景树影
+    // 雾气：三层缓慢漂移的半透明带，把远近层融合到一起
+    for (let i = 0; i < 3; i += 1) {
+      const drift = ((elapsed * (5 + i * 3) + i * 300 - camera.x * (0.08 + i * 0.05)) % (W + 400)) - 200;
+      const fy = 430 + i * 70 + Math.sin(elapsed * 0.4 + i) * 8;
+      const fg = ctx.createLinearGradient(drift - 260, 0, drift + 460, 0);
+      fg.addColorStop(0, 'rgba(140,200,180,0)');
+      fg.addColorStop(0.5, 'rgba(140,200,180,' + (0.05 + i * 0.015).toFixed(3) + ')');
+      fg.addColorStop(1, 'rgba(140,200,180,0)');
+      ctx.fillStyle = fg;
+      ctx.fillRect(0, fy, W, 60 + i * 16);
+    }
+
+    // 近景树影：只保留剪影，避免抢主体的对比度
     const off3 = -(camera.x * 0.55) % 520;
-    ctx.fillStyle = '#0d1712';
+    ctx.fillStyle = shade(th.near, -0.55);
     for (let i = -1; i < 5; i++) {
       const bx = off3 + i * 520;
       ctx.beginPath();
@@ -3707,6 +3855,21 @@
       ctx.closePath();
       ctx.fill();
     }
+
+    // 空气中漂浮的孢子尘：位置由 hash 决定，随镜头做最慢一档视差
+    ctx.save();
+    for (let i = 0; i < 30; i += 1) {
+      const hx = hash01(i * 3.7);
+      const hb = hash01(i * 9.1 + 4);
+      const px = ((hx * (W + 200) - camera.x * 0.18 + elapsed * 12 * (0.4 + hb)) % (W + 200) + W + 200) % (W + 200) - 100;
+      const py = 90 + hb * 520 + Math.sin(elapsed * 0.8 + i) * 10;
+      ctx.globalAlpha = 0.10 + hb * 0.18;
+      ctx.fillStyle = i % 7 === 0 ? '#b7e34a' : '#d8fff7';
+      ctx.beginPath();
+      ctx.arc(px, py, 1.2 + hb * 1.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   function drawAcidMark(x, alpha) {
@@ -3937,18 +4100,42 @@
       drawTopdownWorld();
       return;
     }
+    const th = currentTheme();
     for (const b of blocks) {
-      ctx.fillStyle = '#2b3a31';
+      // 悬空方块在地面上留一道投影，落地关系更清楚
+      if (b.y + b.h <= GROUND_Y + 1) {
+        ctx.fillStyle = 'rgba(4,10,8,.34)';
+        ctx.fillRect(b.x + 8, b.y + b.h, Math.max(0, b.w - 16), 14);
+      }
+      ctx.fillStyle = vgrad(b.y, b.y + b.h, shade(th.ground, b.y === GROUND_Y ? 0.1 : 0.22), shade(th.ground, -0.42));
       ctx.fillRect(b.x, b.y, b.w, b.h);
-      ctx.fillStyle = '#6f8d78';
+      // 顶面受光带 + 高光细线
+      ctx.fillStyle = alpha(th.edge, 0.55);
       ctx.fillRect(b.x, b.y, b.w, 4);
+      ctx.fillStyle = alpha(shade(th.edge, 0.45), 0.5);
+      ctx.fillRect(b.x, b.y, b.w, 1);
+      // 边缘压暗，避免方块糊成一片
+      ctx.strokeStyle = 'rgba(4,10,8,.5)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2);
+      // 材质接缝：每 80 px 一道，越往下越暗
       ctx.strokeStyle = 'rgba(0,0,0,.22)';
       ctx.lineWidth = 1;
       for (let x = b.x + 40; x < b.x + b.w; x += 80) {
         ctx.beginPath();
-        ctx.moveTo(x, b.y);
+        ctx.moveTo(x, b.y + 4);
         ctx.lineTo(x, b.y + b.h);
         ctx.stroke();
+      }
+      // 铆钉：只画在能看见的上沿，数量随宽度走
+      const rivets = Math.min(10, Math.floor(b.w / 90));
+      for (let i = 0; i < rivets; i += 1) {
+        const rx = b.x + 45 + i * 90;
+        if (rx > b.x + b.w - 20) break;
+        ctx.fillStyle = alpha(th.edge, 0.35);
+        ctx.beginPath();
+        ctx.arc(rx, b.y + 12, 2, 0, Math.PI * 2);
+        ctx.fill();
       }
     }
 
@@ -3962,12 +4149,31 @@
 
     const pj = platformShake > 0 ? Math.sin(elapsed * 70) * 4 : 0;
     for (const p of platforms) {
-      ctx.fillStyle = '#3b5346';
+      // 平台在地面上的投影
+      ctx.fillStyle = 'rgba(4,10,8,.26)';
+      ctx.fillRect(p.x + 10, GROUND_Y + 2, Math.max(0, p.w - 20), 10);
+      ctx.fillStyle = vgrad(p.y + pj, p.y + pj + p.h, '#59736a', '#22322b');
       ctx.fillRect(p.x, p.y + pj, p.w, p.h);
-      ctx.fillStyle = '#88a892';
-      ctx.fillRect(p.x, p.y + pj, p.w, 4);
+      ctx.fillStyle = alpha(th.edge, 0.75);
+      ctx.fillRect(p.x, p.y + pj, p.w, 3);
+      // 底面桁架：几道斜撑，让平台看起来是搭出来的
+      ctx.strokeStyle = 'rgba(0,0,0,.35)';
+      ctx.lineWidth = 1.5;
+      for (let x = p.x + 12; x < p.x + p.w - 8; x += 34) {
+        ctx.beginPath();
+        ctx.moveTo(x, p.y + pj + p.h);
+        ctx.lineTo(x + 16, p.y + pj + 3);
+        ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(200,225,210,.35)';
+      for (let x = p.x + 6; x < p.x + p.w - 4; x += 46) {
+        ctx.beginPath();
+        ctx.arc(x, p.y + pj + 7, 1.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
       if (p.move) {
-        ctx.fillStyle = '#e8843c';
+        const blink = 0.55 + Math.sin(elapsed * 6) * 0.35;
+        ctx.fillStyle = 'rgba(232,132,60,' + blink.toFixed(2) + ')';
         ctx.fillRect(p.x, p.y + pj, 6, p.h);
         ctx.fillRect(p.x + p.w - 6, p.y + pj, 6, p.h);
       }
@@ -4023,13 +4229,27 @@
     for (const sp of spores) {
       if (sp.dead) continue;
       const sway = Math.sin(elapsed * 2 + sp.x) * 3;
-      ctx.fillStyle = sp.flash > 0 ? '#fff6dc' : 'rgba(183,227,74,.85)';
+      groundShadow(sp.x, sp.y + 2, 26, 0.26);
+      if (sp.flash > 0) {
+        ctx.fillStyle = '#fff6dc';
+      } else {
+        const sac = ctx.createRadialGradient(sp.x + sway - 8, sp.y - 54, 4, sp.x + sway, sp.y - 40, 40);
+        sac.addColorStop(0, 'rgba(226,255,150,.95)');
+        sac.addColorStop(0.6, 'rgba(183,227,74,.85)');
+        sac.addColorStop(1, 'rgba(96,136,40,.9)');
+        ctx.fillStyle = sac;
+      }
       ctx.beginPath();
       ctx.ellipse(sp.x + sway, sp.y - 40, 28, 36, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = 'rgba(60,90,30,.7)';
       ctx.lineWidth = 2;
       ctx.stroke();
+      // 半透明内囊与孢子点
+      ctx.fillStyle = 'rgba(240,255,190,.35)';
+      ctx.beginPath();
+      ctx.ellipse(sp.x + sway - 7, sp.y - 48, 10, 14, -0.3, 0, Math.PI * 2);
+      ctx.fill();
       ctx.fillStyle = 'rgba(40,70,24,.55)';
       for (let i = -1; i <= 1; i += 1) {
         ctx.beginPath();
@@ -4046,6 +4266,8 @@
 
     // 检查点
     for (const cp of checkpoints) {
+      const cpPulse = 0.5 + Math.sin(elapsed * 3 + cp.x) * 0.5;
+      groundShadow(cp.x, GROUND_Y + 2, 20, 0.24);
       ctx.strokeStyle = cp.active ? '#e8843c' : '#5c6b61';
       ctx.lineWidth = 4;
       ctx.beginPath();
@@ -4065,6 +4287,12 @@
         glow.addColorStop(1, 'rgba(232,132,60,0)');
         ctx.fillStyle = glow;
         ctx.fillRect(cp.x - 90, GROUND_Y - 140, 180, 180);
+        // 激活后的信号环：从旗顶向外扩散
+        ctx.strokeStyle = 'rgba(255,189,134,' + (cpPulse * 0.5).toFixed(2) + ')';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(cp.x, GROUND_Y - 96, 14 + cpPulse * 10, 0, Math.PI * 2);
+        ctx.stroke();
       }
     }
 
@@ -4242,12 +4470,27 @@
       const isCache = it.type === 'cache';
       const isWeapon = it.type === 'weapon';
       const edge = isCache ? '#e8843c' : isWeapon ? '#9ad8ff' : isAmmo ? '#ffe0a8' : '#7dffb0';
-      ctx.fillStyle = isCache ? '#3a2c22' : isAmmo ? '#3a3a2c' : '#2c3a31';
+      // 地面投影 + 光晕，让补给在暗背景里能被一眼看到
+      ctx.fillStyle = 'rgba(4,10,8,.28)';
+      ctx.beginPath();
+      ctx.ellipse(it.x, it.y - 4, 18, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      const halo = ctx.createRadialGradient(it.x, it.y - 20 + bob, 2, it.x, it.y - 20 + bob, 44);
+      halo.addColorStop(0, alpha(edge, 0.22));
+      halo.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = halo;
+      ctx.fillRect(it.x - 44, it.y - 64 + bob, 88, 88);
+      ctx.fillStyle = vgrad(it.y - 34 + bob, it.y - 6 + bob,
+        shade(isCache ? '#5a4230' : isAmmo ? '#4e4a34' : isWeapon ? '#2f4a5c' : '#35503f', 0.2),
+        shade(isCache ? '#2a1e16' : isAmmo ? '#262619' : isWeapon ? '#16242e' : '#1d2a22', -0.1));
       rr(it.x - 18, it.y - 34 + bob, 36, 28, 5);
       ctx.fill();
       ctx.strokeStyle = edge;
       ctx.lineWidth = 2;
       ctx.stroke();
+      // 顶面高光
+      ctx.fillStyle = alpha(edge, 0.35);
+      ctx.fillRect(it.x - 14, it.y - 31 + bob, 28, 2);
       ctx.fillStyle = isCache ? '#ffbd86' : isAmmo ? '#ffe0a8' : isWeapon ? '#9ad8ff' : '#7dffb0';
       ctx.font = '700 14px "PingFang SC", sans-serif';
       ctx.textAlign = 'center';
@@ -4321,25 +4564,63 @@
     const x = e.x;
     const y = e.y;
     const phase2 = e.phase === 2;
-    const bodyFlash = e.flash > 0 ? '#fff6dc' : '#c9d2c6';
 
-    // 底座
-    ctx.fillStyle = '#4b5850';
+    // 底座：金属渐变 + 接触阴影
+    groundShadow(x, y + 4, 62, 0.34);
+    ctx.fillStyle = vgrad(y - 44, y, '#6b7a70', '#3a463f');
     rr(x - 54, y - 40, 108, 40, 8);
     ctx.fill();
+    ctx.strokeStyle = 'rgba(16,24,20,.55)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(200,225,210,.25)';
+    ctx.fillRect(x - 50, y - 38, 100, 2);
 
-    // 躯干
-    ctx.fillStyle = bodyFlash;
+    // 躯干：上亮下暗 + 装甲接缝
+    ctx.fillStyle = e.flash > 0 ? '#fff6dc' : vgrad(y - 186, y - 36, '#dde4d7', '#8d9a8f');
     rr(x - 62, y - 186, 124, 150, 18);
     ctx.fill();
     ctx.strokeStyle = 'rgba(40,52,44,.55)';
     ctx.lineWidth = 3;
     ctx.stroke();
+    ctx.strokeStyle = 'rgba(40,52,44,.28)';
+    ctx.lineWidth = 2;
+    for (let i = 1; i <= 3; i += 1) {
+      ctx.beginPath();
+      ctx.moveTo(x - 62, y - 186 + i * 36);
+      ctx.lineTo(x - 44, y - 186 + i * 36);
+      ctx.moveTo(x + 44, y - 186 + i * 36);
+      ctx.lineTo(x + 62, y - 186 + i * 36);
+      ctx.stroke();
+    }
+    // 侧面线缆
+    ctx.strokeStyle = 'rgba(60,72,60,.55)';
+    ctx.lineWidth = 3;
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(x + side * 58, y - 176);
+      ctx.quadraticCurveTo(x + side * 74, y - 120, x + side * 66, y - 60);
+      ctx.stroke();
+    }
 
-    // 培养管
-    ctx.fillStyle = 'rgba(169,238,227,.28)';
+    // 培养管：玻璃感（外亮内暗 + 气泡）
+    const tube = ctx.createLinearGradient(x - 40, 0, x + 40, 0);
+    tube.addColorStop(0, 'rgba(169,238,227,.42)');
+    tube.addColorStop(0.45, 'rgba(169,238,227,.12)');
+    tube.addColorStop(1, 'rgba(169,238,227,.34)');
+    ctx.fillStyle = tube;
     rr(x - 40, y - 176, 80, 116, 14);
     ctx.fill();
+    ctx.strokeStyle = 'rgba(169,238,227,.55)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(232,255,247,.35)';
+    for (let i = 0; i < 4; i += 1) {
+      const rise = ((elapsed * 22 + i * 34) % 108);
+      ctx.beginPath();
+      ctx.arc(x - 22 + (i * 15) % 44, y - 70 - rise, 2 + (i % 2), 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     // 手臂
     for (const arm of (e.arms || [])) {
@@ -4352,21 +4633,41 @@
         : x + side * 74;
       const handY = active ? y - 30 : y - 62;
 
-      ctx.strokeStyle = arm.flash > 0 ? '#fff6dc' : active ? '#d8b48a' : '#6d6a5e';
-      ctx.lineWidth = 14;
+      ctx.strokeStyle = arm.flash > 0 ? '#fff6dc' : active ? '#c9a679' : '#5c5a50';
+      ctx.lineWidth = 15;
       ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(shoulderX, shoulderY);
       ctx.lineTo(x + side * 96, y - 96);
       ctx.lineTo(handX, handY);
       ctx.stroke();
+      // 手臂受光面：在主线外侧叠一条更细的亮线
+      if (active) {
+        ctx.strokeStyle = 'rgba(240,226,196,.5)';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(shoulderX + side * 3, shoulderY - 3);
+        ctx.lineTo(x + side * 96 + side * 3, y - 98);
+        ctx.lineTo(handX + side * 2, handY - 4);
+        ctx.stroke();
+      }
       ctx.lineCap = 'butt';
 
-      // 爪
-      ctx.fillStyle = active ? '#b7a47e' : '#5a574d';
+      // 爪：多根指节
+      ctx.fillStyle = active ? '#a08f6c' : '#4e4c44';
       ctx.beginPath();
       ctx.arc(handX, handY, 16, 0, Math.PI * 2);
       ctx.fill();
+      if (active) {
+        ctx.strokeStyle = '#e6d6b2';
+        ctx.lineWidth = 2;
+        for (let i = -1; i <= 1; i += 1) {
+          ctx.beginPath();
+          ctx.moveTo(handX + side * 8, handY + i * 6);
+          ctx.lineTo(handX + side * 26, handY + i * 10);
+          ctx.stroke();
+        }
+      }
 
       // 手臂血条
       if (active && arm.hp < arm.maxHp) {
@@ -4392,6 +4693,16 @@
     ctx.strokeStyle = '#d8fff7';
     ctx.lineWidth = 2;
     ctx.stroke();
+    // 约束环：平时是两道青绿色弧，破防后转为金色并加速
+    const ringR = (phase2 ? 32 : 28) + Math.sin(elapsed * 3) * 2;
+    ctx.strokeStyle = armsAlive(e) ? 'rgba(169,238,227,.45)' : 'rgba(255,177,92,.85)';
+    ctx.lineWidth = 2.5;
+    const spin = armsAlive(e) ? elapsed * 0.8 : elapsed * 2.4;
+    for (let i = 0; i < 2; i += 1) {
+      ctx.beginPath();
+      ctx.arc(x, coreY, ringR, spin + i * Math.PI, spin + i * Math.PI + 2.1);
+      ctx.stroke();
+    }
 
     if (!armsAlive(e)) {
       ctx.fillStyle = '#fff0b8';
@@ -4435,32 +4746,85 @@
     const bodyFill = e.flash > 0 ? '#fff6dc' : '#9aa7b0';
 
     // 轨道底座与中央核心柱
-    ctx.fillStyle = '#3f4a52';
+    groundShadow(x, y + 4, 128, 0.34);
+    ctx.fillStyle = vgrad(y - 36, y, '#5d6b74', '#2c353b');
     rr(x - 118, y - 34, 236, 34, 8);
     ctx.fill();
-    ctx.fillStyle = '#57646d';
+    ctx.strokeStyle = 'rgba(12,18,22,.6)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    // 导轨灯带
+    ctx.fillStyle = 'rgba(154,216,255,.35)';
+    ctx.fillRect(x - 110, y - 12, 220, 2);
+    ctx.fillStyle = vgrad(y - 210, y - 34, '#6d7b85', '#37424a');
     rr(x - 26, y - 210, 52, 176, 10);
     ctx.fill();
+    ctx.strokeStyle = 'rgba(12,18,22,.55)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    // 中央柱的能量槽
+    for (let i = 0; i < 5; i += 1) {
+      const ly = y - 192 + i * 32;
+      ctx.fillStyle = 'rgba(154,216,255,' + (0.2 + 0.16 * Math.sin(elapsed * 3 + i)).toFixed(2) + ')';
+      ctx.fillRect(x - 14, ly, 28, 6);
+    }
+    // 连接两侧机体的线缆
+    ctx.strokeStyle = 'rgba(40,54,62,.75)';
+    ctx.lineWidth = 4;
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(x + side * 24, y - 150);
+      ctx.quadraticCurveTo(x + side * 54, y - 158, x + side * 74, y - 150);
+      ctx.stroke();
+    }
 
     for (const side of [-1, 1]) {
       const px = x + side * 78;
       const open = e.exposedSide === side;
 
-      ctx.fillStyle = open ? (phase2 ? '#ffe0d0' : '#dfe9f2') : bodyFill;
+      ctx.fillStyle = open
+        ? vgrad(y - 220, y - 34, phase2 ? '#ffe9dd' : '#eef4fa', phase2 ? '#d8a898' : '#9fb2c2')
+        : vgrad(y - 220, y - 34, shade('#9aa7b0', 0.12), shade('#9aa7b0', -0.32));
+      if (e.flash > 0) ctx.fillStyle = bodyFill;
       rr(px - 44, y - 220, 88, 186, 14);
       ctx.fill();
       ctx.strokeStyle = 'rgba(40,54,62,.55)';
       ctx.lineWidth = 3;
       ctx.stroke();
+      // 机体装甲分块
+      ctx.strokeStyle = 'rgba(40,54,62,.3)';
+      ctx.lineWidth = 1.5;
+      for (let i = 1; i <= 3; i += 1) {
+        ctx.beginPath();
+        ctx.moveTo(px - 44, y - 220 + i * 46);
+        ctx.lineTo(px + 44, y - 220 + i * 46);
+        ctx.stroke();
+      }
+      // 散热口
+      ctx.fillStyle = 'rgba(20,30,36,.35)';
+      for (let i = 0; i < 3; i += 1) {
+        ctx.fillRect(px - 28 + i * 22, y - 60, 14, 5);
+      }
 
       // 护盾板：收起时滑到机体下缘，开启时整块盖住机体。
       const plateY = open ? y - 92 : y - 216;
-      ctx.fillStyle = open ? '#7fb6d8' : '#c9d2c6';
+      ctx.fillStyle = open
+        ? vgrad(plateY, plateY + 44, '#a9d4ee', '#4f88ad')
+        : vgrad(plateY, plateY + 176, '#dfe6da', '#8b968a');
       rr(px - 50, plateY, 100, open ? 44 : 176, 8);
       ctx.fill();
       ctx.strokeStyle = '#6d7a82';
       ctx.lineWidth = 2;
       ctx.stroke();
+      // 盾面高光与铆钉
+      ctx.fillStyle = 'rgba(255,255,255,.4)';
+      ctx.fillRect(px - 44, plateY + 6, 4, (open ? 44 : 176) - 14);
+      ctx.fillStyle = 'rgba(20,30,36,.3)';
+      for (let i = 0; i < 3; i += 1) {
+        ctx.beginPath();
+        ctx.arc(px + 30, plateY + 18 + i * 56, 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
       if (open) {
         const pulse = 1 + Math.sin(elapsed * 6) * 0.12;
@@ -4524,11 +4888,16 @@
     const phase2 = e.phase === 2;
     const pulse = 1 + Math.sin(elapsed * 3.4) * 0.06;
 
+    groundShadow(cx, e.y + 4, 108, 0.3);
     ctx.save();
     ctx.translate(cx, cy);
 
-    // 外环硬壳
-    ctx.fillStyle = e.flash > 0 ? '#fff6dc' : phase2 ? '#5c6a4a' : '#4f5f45';
+    // 外环硬壳：中心偏暗、边缘受光
+    const shellGrad = ctx.createRadialGradient(-30, -40, 20, 0, 0, 124);
+    shellGrad.addColorStop(0, e.flash > 0 ? '#fff6dc' : phase2 ? '#7d8c62' : '#6c7d58');
+    shellGrad.addColorStop(0.75, e.flash > 0 ? '#fff6dc' : phase2 ? '#4a5940' : '#3f4d36');
+    shellGrad.addColorStop(1, '#26301f');
+    ctx.fillStyle = shellGrad;
     ctx.beginPath();
     ctx.arc(0, 0, 120, 0, Math.PI * 2);
     ctx.fill();
@@ -4536,15 +4905,38 @@
     ctx.lineWidth = 4;
     ctx.stroke();
 
+    // 外缘的骨刺：缓慢自转，让外壳有生命感
+    for (let i = 0; i < 12; i += 1) {
+      const a = (i / 12) * Math.PI * 2 + elapsed * 0.06;
+      const len = 128 + Math.sin(elapsed * 1.6 + i) * 6;
+      ctx.strokeStyle = 'rgba(183,227,74,.55)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * 116, Math.sin(a) * 116);
+      ctx.lineTo(Math.cos(a) * len, Math.sin(a) * len);
+      ctx.stroke();
+    }
+
     // 六个壳节
     for (let i = 0; i < 6; i += 1) {
       const a = (i / 6) * Math.PI * 2 + elapsed * 0.12;
-      ctx.fillStyle = '#6d7f54';
+      const sx = Math.cos(a) * 96;
+      const sy = Math.sin(a) * 96;
+      const segGrad = ctx.createRadialGradient(sx - 8, sy - 8, 4, sx, sy, 28);
+      segGrad.addColorStop(0, e.flash > 0 ? '#fff6dc' : '#8da26a');
+      segGrad.addColorStop(1, e.flash > 0 ? '#fff6dc' : '#4c5c3a');
+      ctx.fillStyle = segGrad;
       ctx.beginPath();
-      ctx.arc(Math.cos(a) * 96, Math.sin(a) * 96, 26, 0, Math.PI * 2);
+      ctx.arc(sx, sy, 26, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = 'rgba(30,42,28,.6)';
       ctx.lineWidth = 2;
+      ctx.stroke();
+      // 壳节上的裂口，透出内部光
+      ctx.strokeStyle = alpha(phase2 ? '#ff9a6a' : '#b7e34a', 0.55);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(sx, sy, 14, a + 0.4, a + 1.8);
       ctx.stroke();
     }
 
@@ -4594,27 +4986,64 @@
     const glow = p3 ? '#ff9a6a' : '#a9eee3';
 
     // 腿与披风
-    ctx.fillStyle = '#3f4a44';
+    groundShadow(x, y + 4, 56, 0.34);
+    ctx.fillStyle = vgrad(y - 96, y, '#54605a', '#28322e');
     rr(x - 54, y - 96, 34, 96, 8);
     ctx.fill();
+    ctx.fillStyle = vgrad(y - 96, y, '#63706a', '#313c37');
     rr(x + 20, y - 96, 34, 96, 8);
     ctx.fill();
-    ctx.fillStyle = 'rgba(169,238,227,.18)';
+    // 靴底
+    ctx.fillStyle = '#1d2622';
+    rr(x - 56, y - 12, 38, 12, 4);
+    ctx.fill();
+    rr(x + 18, y - 12, 38, 12, 4);
+    ctx.fill();
+
+    // 披风：下缘随时间起伏，靠渐变做出布料的厚度
+    const wave = Math.sin(elapsed * 2.4) * 8;
+    const capeGrad = ctx.createLinearGradient(x - 70, y - 226, x + 66, y - 90);
+    capeGrad.addColorStop(0, 'rgba(169,238,227,.3)');
+    capeGrad.addColorStop(0.6, 'rgba(120,180,170,.16)');
+    capeGrad.addColorStop(1, 'rgba(60,90,84,.1)');
+    ctx.fillStyle = capeGrad;
     ctx.beginPath();
     ctx.moveTo(x - 70, y - 226);
     ctx.lineTo(x + 66, y - 226);
-    ctx.lineTo(x + 44, y - 90);
-    ctx.lineTo(x - 52, y - 90);
+    ctx.lineTo(x + 50 + wave * 0.4, y - 118);
+    ctx.quadraticCurveTo(x + 20, y - 96 + wave * 0.5, x - 20, y - 104);
+    ctx.quadraticCurveTo(x - 46, y - 112, x - 56 - wave * 0.3, y - 128);
     ctx.closePath();
     ctx.fill();
+    ctx.strokeStyle = 'rgba(169,238,227,.22)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
 
     // 躯干
-    ctx.fillStyle = bodyFill;
+    ctx.fillStyle = e.flash > 0 ? '#fff6dc' : vgrad(y - 226, y - 88, shade(bodyFill, 0.2), shade(bodyFill, -0.4));
     rr(x - 58, y - 226, 116, 138, 16);
     ctx.fill();
     ctx.strokeStyle = 'rgba(30,40,36,.55)';
     ctx.lineWidth = 3;
     ctx.stroke();
+    // 胸甲分块与肩甲
+    ctx.strokeStyle = 'rgba(30,40,36,.3)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x - 58, y - 184);
+    ctx.lineTo(x - 26, y - 196);
+    ctx.moveTo(x + 58, y - 184);
+    ctx.lineTo(x + 26, y - 196);
+    ctx.stroke();
+    ctx.fillStyle = p3 ? '#6d6058' : '#66736b';
+    ctx.beginPath();
+    ctx.ellipse(x - 52, y - 210, 18, 13, -0.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(x + 52, y - 210, 18, 13, 0.3, 0, Math.PI * 2);
+    ctx.fill();
+    // 胸口指示灯
+    glowBall(x, y - 200, 4, p3 ? '#ff9a6a' : '#a9eee3', 0.3);
 
     // 旧式救援背带
     ctx.strokeStyle = '#c96b4f';
@@ -4700,48 +5129,80 @@
     const y = e.y;
     const phase2 = e.phase === 2;
     const dir = e.chargeDir || -1;
-    const bodyFlash = e.flash > 0 ? '#fff6dc' : '#7c8779';
 
-    // 履带
-    ctx.fillStyle = '#3c463f';
+    // 履带：接地面压暗，履带块随移动滚动
+    groundShadow(x, y + 4, 100, 0.34);
+    ctx.fillStyle = vgrad(y - 44, y, '#4d5851', '#232c27');
     rr(x - 96, y - 44, 192, 44, 10);
     ctx.fill();
-    ctx.fillStyle = '#4f5a52';
-    for (let i = -3; i <= 3; i += 1) {
-      rr(x + i * 26 - 8, y - 36, 16, 30, 6);
+    ctx.strokeStyle = 'rgba(14,20,17,.6)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    const roll = (e.charging > 0 ? elapsed * 120 : elapsed * 10) % 26;
+    ctx.fillStyle = '#5b675e';
+    for (let i = -4; i <= 4; i += 1) {
+      rr(x + i * 26 - 8 + roll, y - 36, 16, 30, 6);
+      ctx.fill();
+    }
+    // 负重轮
+    ctx.fillStyle = 'rgba(160,175,165,.35)';
+    for (let i = -2; i <= 2; i += 1) {
+      ctx.beginPath();
+      ctx.arc(x + i * 36, y - 20, 7, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // 车体
-    ctx.fillStyle = bodyFlash;
+    // 车体：装甲渐变 + 接缝
+    ctx.fillStyle = e.flash > 0 ? '#fff6dc' : vgrad(y - 142, y - 42, shade('#7c8779', 0.22), shade('#7c8779', -0.36));
     rr(x - 84, y - 142, 150, 100, 14);
     ctx.fill();
     ctx.strokeStyle = 'rgba(30,40,34,.55)';
     ctx.lineWidth = 3;
     ctx.stroke();
+    ctx.strokeStyle = 'rgba(30,40,34,.28)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x - 84, y - 100);
+    ctx.lineTo(x + 66, y - 100);
+    ctx.moveTo(x - 40, y - 142);
+    ctx.lineTo(x - 40, y - 42);
+    ctx.stroke();
+    // 侧挂灯与散热片
+    ctx.fillStyle = 'rgba(255,177,92,.5)';
+    ctx.fillRect(x - 80, y - 90, 8, 14);
+    ctx.fillStyle = 'rgba(20,28,24,.35)';
+    for (let i = 0; i < 4; i += 1) {
+      ctx.fillRect(x + 20, y - 128 + i * 16, 30, 4);
+    }
 
     // 舱盖与警示灯
     ctx.fillStyle = '#5b655b';
     rr(x - 30, y - 172, 76, 34, 8);
     ctx.fill();
-    ctx.fillStyle = phase2 ? '#ff7a5c' : '#ffb15c';
-    ctx.beginPath();
-    ctx.arc(x + 8, y - 155, 9, 0, Math.PI * 2);
-    ctx.fill();
+    glowBall(x + 8, y - 155, 9, phase2 ? '#ff7a5c' : '#ffb15c', 0.35);
 
     // 钻头（朝突进方向，突进时高速旋转）
     const spin = e.charging > 0 ? elapsed * 26 : elapsed * 2;
     ctx.save();
     ctx.translate(x + dir * 84, y - 72);
     ctx.scale(dir, 1);
-    ctx.fillStyle = '#9aa39a';
+    // 锥体：上缘受光、下缘压暗
+    const drillGrad = ctx.createLinearGradient(8, -34, 40, 34);
+    drillGrad.addColorStop(0, '#d3d8d0');
+    drillGrad.addColorStop(0.5, '#9aa39a');
+    drillGrad.addColorStop(1, '#5d665f');
+    ctx.fillStyle = drillGrad;
     ctx.beginPath();
     ctx.moveTo(0, -34);
     ctx.lineTo(46, 0);
     ctx.lineTo(0, 34);
     ctx.closePath();
     ctx.fill();
-    ctx.strokeStyle = '#4a554d';
+    ctx.strokeStyle = '#3f4942';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    // 螺旋刃：突进时更亮
+    ctx.strokeStyle = e.charging > 0 ? 'rgba(255,240,200,.9)' : '#4a554d';
     ctx.lineWidth = 3;
     for (let i = 0; i < 3; i += 1) {
       const t = ((spin + i * 0.66) % 1) * 46;
@@ -4750,6 +5211,19 @@
       ctx.moveTo(t, -half);
       ctx.lineTo(t, half);
       ctx.stroke();
+    }
+    // 突进时的旋转残影
+    if (e.charging > 0) {
+      ctx.save();
+      ctx.globalAlpha = 0.35;
+      ctx.strokeStyle = '#ffe0a8';
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 2; i += 1) {
+        ctx.beginPath();
+        ctx.arc(10, 0, 30 + i * 8, -0.6, 0.6);
+        ctx.stroke();
+      }
+      ctx.restore();
     }
     ctx.restore();
 
@@ -4832,117 +5306,231 @@
     ctx.save();
 
     if (e.type === 'walker') {
-      ctx.fillStyle = e.flash > 0 ? '#fff6dc' : '#b9b09b';
+      const bob = Math.sin(elapsed * 3.4 + e.x) * 2;
+      groundShadow(x, y + 2, 34, 0.3);
+      // 后腿：暗一档，先给纵深
+      ctx.fillStyle = '#6d7568';
+      ctx.fillRect(x - 30, y - 12 + bob, 10, 12);
+      // 躯体：上亮下暗的甲壳
+      ctx.fillStyle = e.flash > 0 ? '#fff6dc' : vgrad(y - 52 + bob, y - 4 + bob, '#d6cfb9', '#8a8778');
       ctx.beginPath();
-      ctx.ellipse(x, y - 26, 36, 24, 0, 0, Math.PI * 2);
+      ctx.ellipse(x, y - 26 + bob, 36, 24, 0, 0, Math.PI * 2);
       ctx.fill();
+      ctx.strokeStyle = 'rgba(28,38,32,.55)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      // 甲壳分节
+      ctx.strokeStyle = 'rgba(60,66,54,.5)';
+      ctx.lineWidth = 1.5;
+      for (let i = -1; i <= 2; i += 1) {
+        ctx.beginPath();
+        ctx.arc(x + i * 11, y - 22 + bob, 18, Math.PI * 1.15, Math.PI * 1.85);
+        ctx.stroke();
+      }
+      // 前腿与足
       ctx.fillStyle = '#8d9384';
-      ctx.fillRect(x - 26, y - 8, 10, 10);
-      ctx.fillRect(x + 16, y - 8, 10, 10);
-      ctx.fillStyle = '#57d0c3';
+      ctx.fillRect(x - 26, y - 8 + bob, 10, 10);
+      ctx.fillRect(x + 16, y - 8 + bob, 10, 10);
+      // 背脊上的寄生芽
+      ctx.fillStyle = 'rgba(127,174,60,.75)';
       ctx.beginPath();
-      ctx.arc(x - 12, y - 32, 4, 0, Math.PI * 2);
-      ctx.arc(x + 2, y - 34, 4, 0, Math.PI * 2);
+      ctx.ellipse(x + 10, y - 46 + bob, 9, 6, -0.3, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(87,208,195,.35)';
+      // 双眼：带发光
+      glowBall(x - 12, y - 32 + bob, 3.4, '#57d0c3', 0.28);
+      glowBall(x + 2, y - 34 + bob, 3.4, '#57d0c3', 0.28);
+      // 触须
+      ctx.strokeStyle = 'rgba(87,208,195,.4)';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(x - 18, y - 44);
-      ctx.lineTo(x - 26, y - 54);
+      ctx.moveTo(x - 18, y - 44 + bob);
+      ctx.quadraticCurveTo(x - 24, y - 52 + bob, x - 27 + Math.sin(elapsed * 4) * 2, y - 56 + bob);
       ctx.stroke();
     }
 
     if (e.type === 'drone') {
       const hover = Math.sin(elapsed * 5 + e.x) * 3;
-      ctx.fillStyle = 'rgba(87,208,195,.18)';
-      ctx.beginPath();
-      ctx.arc(x, y - 26 + hover, 30, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = e.flash > 0 ? '#fff6dc' : '#9fb6ae';
+      groundShadow(x, y + 2, 18, 0.16);
+      // 悬浮光晕
+      glowBall(x, y - 26 + hover, 16, '#57d0c3', 0.16);
+      // 外壳：径向渐变，中心偏亮
+      const shell = ctx.createRadialGradient(x - 5, y - 32 + hover, 3, x, y - 26 + hover, 20);
+      shell.addColorStop(0, e.flash > 0 ? '#fff6dc' : '#c7d8d2');
+      shell.addColorStop(1, e.flash > 0 ? '#fff6dc' : '#5c6e68');
+      ctx.fillStyle = shell;
       ctx.beginPath();
       ctx.arc(x, y - 26 + hover, 17, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = '#57d0c3';
       ctx.lineWidth = 2;
       ctx.stroke();
-      ctx.strokeStyle = 'rgba(169,238,227,.7)';
+      // 旋转桨叶
+      const spin = elapsed * 14 + e.x;
+      ctx.strokeStyle = 'rgba(169,238,227,.55)';
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 3; i += 1) {
+        const a = spin + (i * Math.PI * 2) / 3;
+        ctx.beginPath();
+        ctx.moveTo(x + Math.cos(a) * 10, y - 26 + hover + Math.sin(a) * 6);
+        ctx.lineTo(x + Math.cos(a) * 27, y - 26 + hover + Math.sin(a) * 11);
+        ctx.stroke();
+      }
+      // 环形护罩
+      ctx.strokeStyle = 'rgba(169,238,227,.6)';
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.ellipse(x, y - 26 + hover, 26, 8, 0, 0, Math.PI * 2);
       ctx.stroke();
+      // 镜头
+      glowBall(x, y - 26 + hover, 4, e.tele > 0 ? '#ff7a5c' : '#57d0c3', 0.35);
       if (e.tele > 0) {
         ctx.strokeStyle = 'rgba(255,122,92,.8)';
+        ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.arc(x, y - 26 + hover, 22, 0, Math.PI * 2);
+        ctx.arc(x, y - 26 + hover, 22 + Math.sin(elapsed * 20) * 2, 0, Math.PI * 2);
         ctx.stroke();
       }
     }
 
     if (e.type === 'researcher') {
       const bob = Math.sin(elapsed * 4 + e.x) * 2;
-      ctx.fillStyle = e.flash > 0 ? '#fff6dc' : '#e9e5d9';
-      ctx.fillRect(x - 26, y - e.h + bob, 52, e.h - 8);
+      const top = y - e.h + bob;
+      groundShadow(x, y + 2, 28, 0.3);
+      // 白大褂：渐变 + 下摆压暗
+      ctx.fillStyle = e.flash > 0 ? '#fff6dc' : vgrad(top, y - 6 + bob, '#f6f2e6', '#b6b7a9');
+      rr(x - 26, top, 52, e.h - 8, 6);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(40,48,42,.45)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      // 衣摆开衩与腰带
+      ctx.strokeStyle = 'rgba(90,96,86,.5)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(x, top + 34 + bob);
+      ctx.lineTo(x, y - 8 + bob);
+      ctx.stroke();
       ctx.fillStyle = '#8f9a8e';
       ctx.fillRect(x - 26, y - 50 + bob, 52, 14);
-      ctx.fillStyle = '#5f7a70';
+      // 防护围裙的酸液污渍
+      ctx.fillStyle = 'rgba(127,174,60,.22)';
       ctx.beginPath();
-      ctx.arc(x, y - e.h + 16 + bob, 15, 0, Math.PI * 2);
+      ctx.ellipse(x + 8, y - 40 + bob, 11, 8, 0.3, 0, Math.PI * 2);
       ctx.fill();
+      // 兜帽与呼吸面罩
+      ctx.fillStyle = vgrad(top - 22, top + 20, '#7c8a80', '#4b5850');
+      ctx.beginPath();
+      ctx.arc(x, top + 14, 15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#c9d2c6';
+      rr(x - 9, top + 10, 18, 10, 4);
+      ctx.fill();
+      ctx.strokeStyle = '#7fae3c';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x + 7, top + 22);
+      ctx.quadraticCurveTo(x + 18, top + 30, x + 14, top + 44);
+      ctx.stroke();
+      // 注射枪（朝向玩家）
+      const dir = player.x > e.x ? 1 : -1;
       ctx.fillStyle = '#c9a26a';
-      ctx.fillRect(player.x > e.x ? x + 18 : x - 42, y - 64 + bob, 24, 8);
+      rr(dir > 0 ? x + 16 : x - 40, y - 64 + bob, 24, 8, 3);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(183,227,74,.85)';
+      ctx.fillRect(dir > 0 ? x + 36 : x - 40, y - 63 + bob, 6, 6);
       if (e.tele > 0) {
         ctx.strokeStyle = 'rgba(255,122,92,.8)';
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.arc(x, y - e.h + 16 + bob, 20, 0, Math.PI * 2);
+        ctx.arc(x, top + 14, 20 + Math.sin(elapsed * 18) * 2, 0, Math.PI * 2);
         ctx.stroke();
       }
     }
 
     if (e.type === 'linkCell') {
       const pulse = Math.sin(elapsed * 5 + e.x) * 3;
-      ctx.fillStyle = e.flash > 0 ? '#fff6dc' : '#7fae3c';
+      groundShadow(x, y + 2, 34, 0.28);
+      // 半透明胶质体：边缘亮、内部暗
+      const bg = ctx.createRadialGradient(x - 8, y - 38, 4, x, y - 30, 42);
+      bg.addColorStop(0, e.flash > 0 ? '#fff6dc' : 'rgba(196,240,120,.95)');
+      bg.addColorStop(0.65, e.flash > 0 ? '#fff6dc' : 'rgba(127,174,60,.9)');
+      bg.addColorStop(1, e.flash > 0 ? '#fff6dc' : 'rgba(58,92,30,.9)');
+      ctx.fillStyle = bg;
       ctx.beginPath();
       ctx.ellipse(x, y - 30, 34 + pulse, 26 + pulse, 0, 0, Math.PI * 2);
       ctx.fill();
+      ctx.strokeStyle = 'rgba(196,240,120,.75)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      // 触须：越往下越细、越透明
       ctx.strokeStyle = '#4f7a24';
       ctx.lineWidth = 3;
       for (let i = -2; i <= 2; i += 1) {
         ctx.beginPath();
         ctx.moveTo(x + i * 12, y - 12);
-        ctx.lineTo(x + i * 14 + Math.sin(elapsed * 6 + i) * 5, y);
+        ctx.quadraticCurveTo(x + i * 15 + Math.sin(elapsed * 6 + i) * 6, y - 6, x + i * 14 + Math.sin(elapsed * 6 + i) * 5, y);
         ctx.stroke();
       }
-      ctx.fillStyle = '#d8ff9a';
+      // 细胞核
+      glowBall(x + 2, y - 32, 7, '#d8ff9a', 0.3);
+      ctx.fillStyle = 'rgba(60,92,30,.5)';
       ctx.beginPath();
-      ctx.arc(x - 8, y - 38, 5, 0, Math.PI * 2);
-      ctx.arc(x + 10, y - 32, 4, 0, Math.PI * 2);
+      ctx.ellipse(x - 14, y - 24, 8, 5, 0.4, 0, Math.PI * 2);
       ctx.fill();
     }
 
     if (e.type === 'shieldTrooper') {
       const face = e.shieldFace || 1;
       const step = Math.sin(elapsed * 8 + e.x) * 2;
-      // 身体
-      ctx.fillStyle = e.flash > 0 ? '#fff6dc' : '#6f7d86';
-      rr(x - 22, y - e.h + step, 44, e.h - 6, 8);
+      const top = y - e.h;
+      groundShadow(x, y + 2, 28, 0.32);
+      // 双腿
+      ctx.fillStyle = '#4b565d';
+      rr(face > 0 ? x - 20 : x + 4, y - 22 + step, 16, 22, 5);
       ctx.fill();
-      // 头盔与面罩
-      ctx.fillStyle = '#39454d';
-      rr(x - 16, y - e.h - 6 + step, 32, 22, 6);
+      // 身体：装甲板分层
+      ctx.fillStyle = e.flash > 0 ? '#fff6dc' : vgrad(top + step, y - 6 + step, '#93a1aa', '#4d5a62');
+      rr(x - 22, top + step, 44, e.h - 6, 8);
       ctx.fill();
-      ctx.fillStyle = '#ffc8b8';
-      ctx.fillRect(x - 10 + face * 4, y - e.h + 2 + step, 10, 4);
-      // 盾牌：始终挡在面向玩家的一侧
-      ctx.fillStyle = e.flash > 0 ? '#fff6dc' : '#c9d2c6';
-      rr(face > 0 ? x + 12 : x - 34, y - e.h + 4, 22, e.h - 2, 5);
-      ctx.fill();
-      ctx.strokeStyle = '#8c9488';
+      ctx.strokeStyle = 'rgba(24,32,36,.6)';
       ctx.lineWidth = 2;
       ctx.stroke();
+      ctx.strokeStyle = 'rgba(24,32,36,.35)';
+      ctx.lineWidth = 1.5;
+      for (let i = 1; i <= 3; i += 1) {
+        ctx.beginPath();
+        ctx.moveTo(x - 22, top + step + i * 16);
+        ctx.lineTo(x + 22, top + step + i * 16);
+        ctx.stroke();
+      }
+      // 肩甲
+      ctx.fillStyle = '#7b8a92';
+      ctx.beginPath();
+      ctx.ellipse(x - face * 16, top + 8 + step, 11, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // 头盔与面罩
+      ctx.fillStyle = vgrad(top - 28 + step, top + step, '#5c6b73', '#2b363c');
+      rr(x - 16, top - 6 + step, 32, 22, 6);
+      ctx.fill();
+      ctx.fillStyle = '#ffc8b8';
+      ctx.fillRect(x - 10 + face * 4, top + 2 + step, 10, 4);
+      // 盾牌：正面挡弹，画得更像实心板
+      const sx = face > 0 ? x + 12 : x - 34;
+      ctx.fillStyle = e.flash > 0 ? '#fff6dc' : vgrad(top + 4, y - 2, '#e2e9df', '#8c9a94');
+      rr(sx, top + 4, 22, e.h - 2, 5);
+      ctx.fill();
+      ctx.strokeStyle = '#6d7a72';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,.35)';
+      ctx.fillRect(sx + 4, top + 10, 3, e.h - 18);
+      ctx.fillStyle = alpha('#9ad8ff', 0.6);
+      ctx.fillRect(face > 0 ? sx + 17 : sx + 2, top + 12, 3, e.h - 22);
       if (e.tele > 0) {
         ctx.strokeStyle = 'rgba(255,122,92,.7)';
+        ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.arc(x, y - e.h / 2, 40, 0, Math.PI * 2);
+        ctx.arc(x, y - e.h / 2, 40 + Math.sin(elapsed * 16) * 2, 0, Math.PI * 2);
         ctx.stroke();
       }
     }
@@ -4963,7 +5551,18 @@
         ctx.stroke();
         ctx.restore();
       }
-      ctx.fillStyle = e.flash > 0 ? '#fff6dc' : '#8f9aa2';
+      groundShadow(x, y + 2, 16, 0.14);
+      // 悬浮环
+      ctx.strokeStyle = 'rgba(154,216,255,.35)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(x, cy + 22, 18 + Math.sin(elapsed * 4) * 2, 5, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      // 机身：多面体渐变
+      const bodyGrad = ctx.createLinearGradient(x - 24, cy - 18, x + 18, cy + 16);
+      bodyGrad.addColorStop(0, e.flash > 0 ? '#fff6dc' : '#b6c2c9');
+      bodyGrad.addColorStop(1, e.flash > 0 ? '#fff6dc' : '#5b666d');
+      ctx.fillStyle = bodyGrad;
       ctx.beginPath();
       ctx.moveTo(x - 24, cy - 18);
       ctx.lineTo(x + 24, cy - 18);
@@ -4971,10 +5570,25 @@
       ctx.lineTo(x - 14, cy + 16);
       ctx.closePath();
       ctx.fill();
-      ctx.fillStyle = e.tele > 0 ? '#ff7a5c' : '#ffc8b8';
-      ctx.beginPath();
-      ctx.arc(x + sign(player.x - x) * 8, cy - 2, 6, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(20,28,34,.6)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      // 侧挂弹匣
+      ctx.fillStyle = '#4d585f';
+      rr(x - 30, cy - 8, 8, 16, 3);
       ctx.fill();
+      rr(x + 22, cy - 8, 8, 16, 3);
+      ctx.fill();
+      // 瞄准镜：预警时转为红色并放大
+      const lens = e.tele > 0 ? '#ff7a5c' : '#ffc8b8';
+      glowBall(x + sign(player.x - x) * 8, cy - 2, e.tele > 0 ? 6 : 5, lens, e.tele > 0 ? 0.5 : 0.25);
+      // 顶部天线
+      ctx.strokeStyle = 'rgba(154,216,255,.6)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(x, cy - 18);
+      ctx.lineTo(x - 4, cy - 28);
+      ctx.stroke();
       ctx.strokeStyle = 'rgba(154,216,255,.5)';
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -4983,22 +5597,48 @@
     }
 
     if (e.type === 'spitter') {
-      ctx.fillStyle = e.flash > 0 ? '#fff6dc' : '#c9c2ad';
+      const pulse = 1 + Math.sin(elapsed * 5) * 0.06;
+      groundShadow(x, y + 2, 26, 0.3);
+      // 扎根的肉座
+      ctx.fillStyle = '#7c7a68';
+      ctx.beginPath();
+      ctx.ellipse(x, y - 6, 30, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // 躯干：上亮下暗，带湿润高光
+      const bodyGrad = ctx.createLinearGradient(x - 26, y - 76, x + 22, y - 6);
+      bodyGrad.addColorStop(0, e.flash > 0 ? '#fff6dc' : '#e3ddc8');
+      bodyGrad.addColorStop(1, e.flash > 0 ? '#fff6dc' : '#8e8c78');
+      ctx.fillStyle = bodyGrad;
       ctx.beginPath();
       ctx.ellipse(x, y - 38, 26, 38, 0, 0, Math.PI * 2);
       ctx.fill();
-      // 酸囊
-      const pulse = 1 + Math.sin(elapsed * 5) * 0.06;
-      ctx.fillStyle = 'rgba(183,227,74,.85)';
-      ctx.beginPath();
-      ctx.ellipse(x + 14, y - 66, 16 * pulse, 20 * pulse, 0, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.strokeStyle = 'rgba(40,44,32,.45)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      // 表皮褶皱
+      ctx.strokeStyle = 'rgba(90,88,68,.4)';
+      ctx.lineWidth = 1.5;
+      for (let i = -1; i <= 1; i += 1) {
+        ctx.beginPath();
+        ctx.arc(x + i * 9, y - 34, 22, Math.PI * 1.2, Math.PI * 1.8);
+        ctx.stroke();
+      }
+      // 酸囊：带发光
+      glowBall(x + 14, y - 66, 14 * pulse, '#b7e34a', 0.28);
       ctx.strokeStyle = '#eaffb0';
       ctx.lineWidth = 1.5;
-      ctx.stroke();
-      ctx.fillStyle = '#3c4a2a';
       ctx.beginPath();
-      ctx.arc(x - 10, y - 54, 4, 0, Math.PI * 2);
+      ctx.ellipse(x + 14, y - 66, 16 * pulse, 20 * pulse, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(234,255,176,.5)';
+      ctx.beginPath();
+      ctx.ellipse(x + 10, y - 72, 5, 7, -0.4, 0, Math.PI * 2);
+      ctx.fill();
+      // 眼与口
+      glowBall(x - 10, y - 54, 4, '#3c4a2a', 0.18);
+      ctx.fillStyle = 'rgba(60,74,42,.8)';
+      ctx.beginPath();
+      ctx.ellipse(x - 4, y - 30, 8, 5, 0.2, 0, Math.PI * 2);
       ctx.fill();
       if (e.tele > 0) {
         ctx.strokeStyle = 'rgba(183,227,74,.7)';
@@ -5010,24 +5650,48 @@
     }
 
     if (e.type === 'turret') {
-      ctx.fillStyle = e.flash > 0 ? '#fff6dc' : '#8c9488';
-      ctx.fillRect(x - 24, y - 46, 48, 46);
-      ctx.fillStyle = '#5f6a5f';
-      ctx.fillRect(x - 30, y - 12, 60, 12);
       const dir = sign(player.x - x);
-      ctx.fillStyle = '#c96b4f';
-      ctx.fillRect(x + dir * 6, y - 38, dir * 30, 9);
-      ctx.fillStyle = e.tele > 0 ? '#ff7a5c' : '#3f4b3f';
-      ctx.beginPath();
-      ctx.arc(x, y - 40, 8, 0, Math.PI * 2);
+      groundShadow(x, y + 2, 30, 0.32);
+      // 底座
+      ctx.fillStyle = vgrad(y - 16, y, '#7b847a', '#3d473d');
+      rr(x - 30, y - 12, 60, 12, 4);
       ctx.fill();
+      ctx.fillStyle = '#5f6a5f';
+      for (let i = -2; i <= 2; i += 1) {
+        ctx.beginPath();
+        ctx.arc(x + i * 12, y - 5, 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // 塔身
+      ctx.fillStyle = e.flash > 0 ? '#fff6dc' : vgrad(y - 46, y - 10, '#a6ae9f', '#59645a');
+      ctx.fillRect(x - 24, y - 46, 48, 36);
+      ctx.strokeStyle = 'rgba(26,34,28,.55)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x - 24, y - 46, 48, 36);
+      // 散热格栅
+      ctx.strokeStyle = 'rgba(26,34,28,.35)';
+      ctx.lineWidth = 1;
+      for (let i = 0; i < 4; i += 1) {
+        ctx.beginPath();
+        ctx.moveTo(x - 18, y - 40 + i * 7);
+        ctx.lineTo(x + 18, y - 40 + i * 7);
+        ctx.stroke();
+      }
+      // 炮管
+      ctx.fillStyle = vgrad(y - 40, y - 30, '#d4876a', '#8f4030');
+      ctx.fillRect(x + dir * 6, y - 38, dir * 30, 9);
+      ctx.fillStyle = '#ffbd86';
+      ctx.fillRect(x + dir * 33, y - 37, dir * 4, 7);
+      // 炮口指示灯
+      glowBall(x, y - 40, 5, e.tele > 0 ? '#ff7a5c' : '#3f4b3f', 0.25);
       if (e.elite) {
         // 精英标记：外圈与三连发提示
         const pulse = 0.6 + Math.sin(elapsed * 6) * 0.25;
         ctx.globalAlpha = pulse;
         ctx.strokeStyle = '#e8843c';
-        ctx.lineWidth = 3;
-        ctx.strokeRect(x - 32, y - 56, 64, 58);
+        ctx.lineWidth = 2.5;
+        rr(x - 32, y - 56, 64, 58, 6);
+        ctx.stroke();
         ctx.globalAlpha = 1;
         ctx.fillStyle = '#ffbd86';
         ctx.font = '600 12px "PingFang SC", sans-serif';
@@ -5038,7 +5702,7 @@
         ctx.strokeStyle = 'rgba(255,122,92,.75)';
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.arc(x, y - 40, 22, 0, Math.PI * 2);
+        ctx.arc(x, y - 40, 22 + Math.sin(elapsed * 20) * 2, 0, Math.PI * 2);
         ctx.stroke();
       }
     }
@@ -5055,22 +5719,25 @@
       drawEchoLeader(e);
     } else if (e.type === 'boss') {
       const phase2 = e.phase === 2;
-      const bodyFlash = e.flash > 0 ? '#fff6dc' : '#8b958a';
       ctx.save();
       ctx.translate(x, y);
+      groundShadow(0, 6, 78, 0.34);
 
       // 底座与机械臂
-      ctx.fillStyle = '#4a554d';
+      ctx.fillStyle = vgrad(-46, 0, '#5f6b63', '#2b352f');
       rr(-74, -46, 148, 46, 8);
       ctx.fill();
-      ctx.fillStyle = '#6b756a';
+      ctx.strokeStyle = 'rgba(14,20,17,.55)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = vgrad(-190, -68, '#7f8b80', '#414d45');
       rr(-108, -190, 28, 122, 10);
       ctx.fill();
       rr(80, -190, 28, 122, 10);
       ctx.fill();
 
-      // 机身
-      ctx.fillStyle = bodyFlash;
+      // 机身：受光渐变 + 装甲分块
+      ctx.fillStyle = e.flash > 0 ? '#fff6dc' : vgrad(-215, -39, '#a8b3a6', '#58645a');
       rr(-80, -215, 160, 176, 18);
       ctx.fill();
       ctx.strokeStyle = 'rgba(30,40,34,.55)';
@@ -5086,12 +5753,16 @@
       ctx.stroke();
 
       // 头部与探照灯
-      ctx.fillStyle = '#5b655b';
+      ctx.fillStyle = vgrad(-248, -202, '#73806f', '#3a453c');
       rr(-38, -248, 76, 46, 8);
       ctx.fill();
-      ctx.fillStyle = '#ff7a5c';
+      ctx.strokeStyle = 'rgba(20,28,24,.5)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      glowBall(0, -226, 7, '#ff7a5c', 0.55);
+      ctx.fillStyle = 'rgba(255,122,92,.28)';
       ctx.beginPath();
-      ctx.ellipse(0, -226, 18, 7, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, -226, 20, 8, 0, 0, Math.PI * 2);
       ctx.fill();
 
       // 感染核心
@@ -5170,72 +5841,184 @@
     const p = player;
     const h = p.h;
     const flick = p.invuln > 0 && Math.floor(p.invuln * 18) % 2 === 0;
+    groundShadow(p.x, p.y + 2, p.stance === 'prone' ? 36 : 28, 0.34);
     if (flick) ctx.globalAlpha = 0.45;
 
     ctx.save();
     ctx.translate(p.x, p.y);
 
     if (p.rollTime > 0) {
-      ctx.rotate(p.facing * (1 - p.rollTime / PLAYER.rollTime) * Math.PI * 1.6);
-      ctx.fillStyle = '#d7d4c8';
+      const t = 1 - p.rollTime / PLAYER.rollTime;
+      // 翻滚残影：身后两道逐渐变淡的弧
+      ctx.save();
+      ctx.globalAlpha = 0.22;
+      ctx.strokeStyle = '#a9eee3';
+      ctx.lineWidth = 6;
+      for (let i = 1; i <= 2; i += 1) {
+        ctx.beginPath();
+        ctx.arc(0, -38, 30 + i * 8, Math.PI * 0.6, Math.PI * 1.4);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      ctx.rotate(p.facing * t * Math.PI * 1.6);
+      ctx.fillStyle = vgrad(-70, -6, '#f2eee0', '#9ea698');
       rr(-34, -70, 68, 64, 22);
       ctx.fill();
-      ctx.fillStyle = '#e8843c';
+      ctx.strokeStyle = 'rgba(30,40,36,.5)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = alpha('#e8843c', 0.9);
       ctx.fillRect(-30, -66, 26, 8);
+      // 蜷起的护甲与头盔
+      ctx.fillStyle = '#59645c';
+      rr(-26, -54, 30, 22, 8);
+      ctx.fill();
+      ctx.fillStyle = '#2b3a31';
+      ctx.beginPath();
+      ctx.arc(-14, -46, 11, 0, Math.PI * 2);
+      ctx.fill();
       ctx.restore();
       ctx.globalAlpha = 1;
       return;
     }
 
     if (p.stance === 'prone') {
-      ctx.fillStyle = '#d7d4c8';
+      ctx.fillStyle = vgrad(-42, -6, '#f2eee0', '#9ea698');
       rr(-46, -40, 88, 34, 12);
       ctx.fill();
-      ctx.fillStyle = '#4b5450';
+      ctx.strokeStyle = 'rgba(30,40,36,.45)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      // 背包与腿
+      ctx.fillStyle = '#3f4b45';
       rr(-40, -16, 70, 16, 7);
       ctx.fill();
       ctx.fillStyle = '#2b3a31';
       ctx.beginPath();
       ctx.arc(p.facing > 0 ? 30 : -30, -34, 14, 0, Math.PI * 2);
       ctx.fill();
+      ctx.fillStyle = '#d8fff7';
+      ctx.fillRect(p.facing > 0 ? 34 : -40, -38, 8, 4);
       ctx.fillStyle = '#e8843c';
       ctx.fillRect(p.facing > 0 ? -30 : 8, -42, 22, 7);
       drawGun(-6, -30);
     } else {
       const bodyTop = -h + 26;
       const bodyH = h - 26;
-      ctx.fillStyle = '#d7d4c8';
+
+      // 后侧手臂：比躯干暗一档，先把纵深拉开
+      ctx.fillStyle = '#4b554e';
+      rr(p.facing > 0 ? -22 : 8, bodyTop + 18, 16, bodyH - 18, 7);
+      ctx.fill();
+
+      // 背包
+      ctx.fillStyle = vgrad(bodyTop + 8, bodyTop + 58, '#4a5850', '#2b352f');
+      rr(p.facing > 0 ? -30 : 12, bodyTop + 10, 18, 46, 7);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(20,30,26,.5)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // 双腿（前后各一档明暗）+ 靴子
+      ctx.fillStyle = '#4f5a53';
+      rr(-16, -36, 15, 34, 6);
+      ctx.fill();
+      ctx.fillStyle = '#6d7a72';
+      rr(-2, -36, 16, 34, 6);
+      ctx.fill();
+      ctx.fillStyle = '#2b3a31';
+      rr(-17, -10, 17, 10, 4);
+      ctx.fill();
+      rr(-1, -10, 18, 10, 4);
+      ctx.fill();
+
+      // 躯干：上亮下暗的竖直渐变
+      ctx.fillStyle = vgrad(bodyTop, bodyTop + bodyH, '#f4f0e2', '#9aa094');
       rr(-19, bodyTop, 38, bodyH, 13);
       ctx.fill();
-      // 护甲
-      ctx.fillStyle = '#59645c';
+      ctx.strokeStyle = 'rgba(24,34,30,.5)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // 胸甲与肩甲
+      ctx.fillStyle = vgrad(bodyTop + 4, bodyTop + 32, '#78867d', '#414e48');
       rr(-22, bodyTop + 6, 44, 26, 8);
       ctx.fill();
+      ctx.fillStyle = alpha('#cfe6dc', 0.5);
+      ctx.fillRect(-19, bodyTop + 8, 38, 2);
+      ctx.fillStyle = '#59645c';
+      ctx.beginPath();
+      ctx.ellipse(p.facing > 0 ? 14 : -14, bodyTop + 14, 10, 7, -0.2 * p.facing, 0, Math.PI * 2);
+      ctx.fill();
+      // 腰带
+      ctx.fillStyle = '#3f4b45';
       rr(-20, -34, 40, 18, 6);
       ctx.fill();
-      // 头
-      ctx.fillStyle = '#2b3a31';
+      ctx.fillStyle = '#e8843c';
+      ctx.fillRect(p.facing > 0 ? -4 : -8, -30, 10, 6);
+
+      // 头盔：径向渐变 + 面罩反光
+      const hx = 0;
+      const hy = bodyTop - 14;
+      const hg = ctx.createRadialGradient(hx - 5, hy - 6, 3, hx, hy, 20);
+      hg.addColorStop(0, '#4a5a51');
+      hg.addColorStop(1, '#1e2a24');
+      ctx.fillStyle = hg;
       ctx.beginPath();
-      ctx.arc(0, bodyTop - 14, 17, 0, Math.PI * 2);
+      ctx.arc(hx, hy, 17, 0, Math.PI * 2);
       ctx.fill();
+      ctx.strokeStyle = 'rgba(10,16,13,.7)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
       // 面罩
-      ctx.fillStyle = '#d7d4c8';
-      ctx.fillRect(-10, bodyTop - 18, 20, 7);
-      // 围巾
+      ctx.fillStyle = '#cfd8ce';
+      rr(-10, hy - 4, 20, 8, 3);
+      ctx.fill();
+      ctx.fillStyle = alpha('#9ad8ff', 0.85);
+      ctx.fillRect(p.facing > 0 ? 2 : -10, hy - 2, 8, 4);
+      // 通讯天线
+      const ant = Math.sin(elapsed * 3) * 3;
+      ctx.strokeStyle = '#9faa9f';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(hx - p.facing * 10, hy - 12);
+      ctx.lineTo(hx - p.facing * 18 + ant, hy - 30);
+      ctx.stroke();
+      ctx.fillStyle = '#57d0c3';
+      ctx.beginPath();
+      ctx.arc(hx - p.facing * 18 + ant, hy - 31, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 围巾：两段飘带，随风与移动速度摆动
+      const flap = Math.sin(elapsed * 8) * 4 + clamp(Math.abs(p.vx) / 260, 0, 1) * 6;
       ctx.fillStyle = '#e8843c';
       ctx.fillRect(-17, bodyTop + 2, 34, 9);
       ctx.beginPath();
       ctx.moveTo(0, bodyTop + 4);
-      ctx.lineTo(-p.facing * 30, bodyTop + 18 + Math.sin(elapsed * 8) * 4);
-      ctx.lineTo(-p.facing * 22, bodyTop + 28);
+      ctx.lineTo(-p.facing * 30, bodyTop + 16 + flap);
+      ctx.lineTo(-p.facing * 22, bodyTop + 28 + flap * 0.6);
       ctx.lineTo(0, bodyTop + 12);
       ctx.closePath();
       ctx.fill();
+      ctx.fillStyle = alpha('#b85f2a', 0.9);
+      ctx.beginPath();
+      ctx.moveTo(-p.facing * 6, bodyTop + 8);
+      ctx.lineTo(-p.facing * 40, bodyTop + 26 + flap);
+      ctx.lineTo(-p.facing * 30, bodyTop + 34 + flap * 0.5);
+      ctx.lineTo(-p.facing * 5, bodyTop + 14);
+      ctx.closePath();
+      ctx.fill();
+
       // 过滤器
-      ctx.fillStyle = '#57d0c3';
+      const fglow = 0.7 + Math.sin(elapsed * 4) * 0.3;
+      ctx.fillStyle = alpha('#57d0c3', fglow);
       ctx.beginPath();
       ctx.arc(0, bodyTop + 40, 6, 0, Math.PI * 2);
       ctx.fill();
+      ctx.strokeStyle = '#d8fff7';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
       drawGun(0, p.stance === 'crouch' ? -62 : -100);
     }
 
@@ -5605,6 +6388,53 @@
     ctx.restore();
   }
 
+  // 标题页背景：呼吸光斑、扫描线与上飘的信号尘，让静态排版看起来是“活的”。
+  function drawTitleBackdrop() {
+    const th = currentTheme();
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, 'rgba(6,14,11,.92)');
+    g.addColorStop(0.6, 'rgba(8,16,13,.86)');
+    g.addColorStop(1, 'rgba(4,9,7,.96)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+
+    const pulse = 0.5 + Math.sin(elapsed * 0.9) * 0.5;
+    const rg = ctx.createRadialGradient(W / 2, 210, 20, W / 2, 210, 420);
+    rg.addColorStop(0, 'rgba(87,208,195,' + (0.05 + pulse * 0.05).toFixed(3) + ')');
+    rg.addColorStop(1, 'rgba(87,208,195,0)');
+    ctx.fillStyle = rg;
+    ctx.fillRect(0, 0, W, H);
+
+    // 横向扫描线
+    ctx.save();
+    ctx.globalAlpha = 0.1;
+    ctx.fillStyle = th.edge;
+    for (let y = (elapsed * 24) % 8; y < H; y += 8) ctx.fillRect(0, y, W, 1);
+    ctx.restore();
+
+    // 从下往上飘的信号尘
+    ctx.save();
+    for (let i = 0; i < 26; i += 1) {
+      const hx = hash01(i * 5.3);
+      const hs = hash01(i * 2.9 + 7);
+      const px = hx * W;
+      const py = H - ((elapsed * (18 + hs * 26) + hs * H) % (H + 80));
+      ctx.globalAlpha = 0.1 + hs * 0.16;
+      ctx.fillStyle = i % 5 === 0 ? '#e8843c' : '#57d0c3';
+      ctx.beginPath();
+      ctx.arc(px, py, 1 + hs * 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // 底部地平线光带
+    const lg = ctx.createLinearGradient(0, H - 220, 0, H);
+    lg.addColorStop(0, 'rgba(87,208,195,0)');
+    lg.addColorStop(1, 'rgba(87,208,195,.1)');
+    ctx.fillStyle = lg;
+    ctx.fillRect(0, H - 220, W, 220);
+  }
+
   function drawOverlay() {
     if (state === 'play' && briefingT > 0) {
       drawBriefing();
@@ -5617,15 +6447,22 @@
     }
 
     if (state === 'title') {
-      ctx.fillStyle = 'rgba(8,12,10,.78)';
-      ctx.fillRect(0, 0, W, H);
+      drawTitleBackdrop();
       ctx.textAlign = 'center';
       ctx.fillStyle = '#e9e5d9';
       ctx.font = '700 54px "PingFang SC", sans-serif';
       ctx.fillText('深绿回声', W / 2, 196);
+      // 标题下的呼吸下划线
+      const lineW = 220 + Math.sin(elapsed * 1.4) * 18;
+      const lineGrad = ctx.createLinearGradient(W / 2 - lineW / 2, 0, W / 2 + lineW / 2, 0);
+      lineGrad.addColorStop(0, 'rgba(87,208,195,0)');
+      lineGrad.addColorStop(0.5, 'rgba(169,238,227,.7)');
+      lineGrad.addColorStop(1, 'rgba(87,208,195,0)');
+      ctx.fillStyle = lineGrad;
+      ctx.fillRect(W / 2 - lineW / 2, 208, lineW, 2);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.16', W / 2, 238);
+      ctx.fillText('灰盒可玩原型 v0.17', W / 2, 238);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('三年前，一支救援队在禁区失联；白塔封锁了整片区域。', W / 2, 288);
