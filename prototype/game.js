@@ -1,4 +1,7 @@
-/* 深绿回声 · 灰盒原型 v0.21
+/* 深绿回声 · 灰盒原型 v0.22
+ * v0.22：视觉方向对齐样例——第一关改成参考图的白昼青绿废墟（亮青雾、灰白岩体、发光菌伞、苔藓与阔叶灌木），
+ *        主角重做为 6.5–7 头身轻装搜救员（白灰分段护甲、短橙围巾、胸口青绿过滤器、救援符号、夜视护目镜）；
+ *        顶部加 HUD 压暗层保证亮背景可读，简报挪到右下避开出生点。其余五关仍是暗色主题，待确认后再统一。
  * v0.21：元系统——存档升级到 v3（每关成绩、八项成就、中途续关快照，v2 旧档自动补齐），
  *        标题页显示成就进度与每关最佳用时，C / 点击「继续」从最近点亮的检查点接着打。
  * v0.20：演出层——Boss 登场咆哮 + 闪白 + 推镜 + 黑边字幕，每关开场镜头，结局终幕逐行浮现与信号环，
@@ -4105,7 +4108,8 @@
 
   // 每关一套配色：灰盒阶段只做氛围区分，不替换图形结构。
   const THEMES = {
-    'level-1': { top: '#101b17', mid: '#182720', bottom: '#0d1411', glow: 'rgba(120,190,170,.18)', far: '#16231d', near: '#1b2a23', ground: '#2b3a31', edge: '#6f8d78', win: 'rgba(87,208,195,.10)' },
+    // 第一关改成参考图的“白昼青绿废墟”：亮青雾、灰白岩体、青绿生物光，橙色只留给角色。
+    'level-1': { bright: true, spores: true, top: '#e2f6f1', mid: '#c6e6da', bottom: '#a8cbbc', glow: 'rgba(255,255,255,.5)', fog: '236,255,250', far: '#a8c9b9', near: '#6f9184', ground: '#b9c5b9', edge: '#f7fdf9', win: 'rgba(28,72,60,.55)' },
     'level-2': { top: '#0e1518', mid: '#16232a', bottom: '#0a1013', glow: 'rgba(120,170,200,.16)', far: '#13202a', near: '#182832', ground: '#28343a', edge: '#5f7a84', win: 'rgba(120,170,200,.10)' },
     'level-3': { top: '#131a1c', mid: '#1d262a', bottom: '#0f1416', glow: 'rgba(200,235,245,.2)', far: '#1a2429', near: '#22303a', ground: '#2c3a40', edge: '#8fb4bd', win: 'rgba(200,235,245,.12)' },
     'level-4': { top: '#0f151d', mid: '#182231', bottom: '#0a0f16', glow: 'rgba(140,190,235,.2)', far: '#16202d', near: '#1d2a3a', ground: '#2a3542', edge: '#7fa0c0', win: 'rgba(140,190,235,.12)' },
@@ -4129,7 +4133,7 @@
     // 远处天光
     const gl = ctx.createRadialGradient(W * 0.68, H * 0.18, 20, W * 0.68, H * 0.18, 420);
     gl.addColorStop(0, th.glow);
-    gl.addColorStop(1, 'rgba(120,190,170,0)');
+    gl.addColorStop(1, th.fog ? 'rgba(' + th.fog + ',0)' : 'rgba(120,190,170,0)');
     ctx.fillStyle = gl;
     ctx.fillRect(0, 0, W, H);
 
@@ -4160,7 +4164,7 @@
         ctx.fill();
         ctx.save();
         ctx.globalAlpha = 0.5;
-        ctx.strokeStyle = th.edge;
+        ctx.strokeStyle = th.bright ? shade(th.far, -0.2) : th.edge;
         ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.moveTo(x2, y2 + 4);
@@ -4182,7 +4186,7 @@
       towers.forEach(([x, y, w, h], k) => {
         ctx.fillStyle = vgrad(y, y + h, shade(th.near, -0.02), shade(th.near, -0.55));
         ctx.fillRect(x, y, w, h);
-        ctx.fillStyle = alpha(th.edge, 0.25);
+        ctx.fillStyle = th.bright ? alpha(shade(th.near, -0.28), 0.5) : alpha(th.edge, 0.25);
         ctx.fillRect(x, y, w, 2);
         ctx.fillStyle = th.win;
         for (let r = 0; r < Math.floor(h / 46); r += 1) {
@@ -4206,35 +4210,88 @@
       ctx.fill();
     }
 
+    // 白色菌伞：第一关的标志性植被，远看是一簇簇发光的伞盖
+    if (th.spores) {
+      const off4 = -(camera.x * 0.42) % 760;
+      for (let i = -1; i < 3; i += 1) {
+        const bx = off4 + i * 760;
+        for (let k = 0; k < 3; k += 1) {
+          const hs = hash01(i * 9 + k * 3.7);
+          const x = bx + 140 + k * 220 + hs * 30;
+          const stemH = 54 + hs * 30;
+          const capR = 22 + hs * 12;
+          const baseY = 646;
+          ctx.save();
+          ctx.globalAlpha = 0.4;
+          // 菌柄
+          ctx.fillStyle = '#e3ece3';
+          rr(x - 6, baseY - stemH, 12, stemH, 5);
+          ctx.fill();
+          // 菌盖
+          ctx.fillStyle = '#f2f6ef';
+          ctx.beginPath();
+          ctx.ellipse(x, baseY - stemH, capR, capR * 0.66, 0, Math.PI, 0);
+          ctx.fill();
+          // 菌褶：几道向下的青绿光线
+          ctx.strokeStyle = 'rgba(96,216,198,.75)';
+          ctx.lineWidth = 2;
+          for (let g2 = -2; g2 <= 2; g2 += 1) {
+            ctx.beginPath();
+            ctx.moveTo(x + g2 * capR * 0.26, baseY - stemH + 2);
+            ctx.lineTo(x + g2 * capR * 0.34, baseY - stemH + 12);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+      }
+    }
+
     // 雾气：三层缓慢漂移的半透明带，把远近层融合到一起
+    const fogRgb = th.fog || '140,200,180';
     for (let i = 0; i < 3; i += 1) {
       const drift = ((elapsed * (5 + i * 3) + i * 300 - camera.x * (0.08 + i * 0.05)) % (W + 400)) - 200;
       const fy = 430 + i * 70 + Math.sin(elapsed * 0.4 + i) * 8;
       const fg = ctx.createLinearGradient(drift - 260, 0, drift + 460, 0);
-      fg.addColorStop(0, 'rgba(140,200,180,0)');
-      fg.addColorStop(0.5, 'rgba(140,200,180,' + (0.05 + i * 0.015).toFixed(3) + ')');
-      fg.addColorStop(1, 'rgba(140,200,180,0)');
+      const fa = (th.bright ? 0.1 : 0.05) + i * 0.018;
+      fg.addColorStop(0, 'rgba(' + fogRgb + ',0)');
+      fg.addColorStop(0.5, 'rgba(' + fogRgb + ',' + fa.toFixed(3) + ')');
+      fg.addColorStop(1, 'rgba(' + fogRgb + ',0)');
       ctx.fillStyle = fg;
       ctx.fillRect(0, fy, W, 60 + i * 16);
     }
 
     // 近景树影：只保留剪影，避免抢主体的对比度
     const off3 = -(camera.x * 0.55) % 520;
-    ctx.fillStyle = shade(th.near, -0.55);
-    for (let i = -1; i < 5; i++) {
-      const bx = off3 + i * 520;
-      ctx.beginPath();
-      ctx.moveTo(bx, 720);
-      ctx.lineTo(bx + 40, 300);
-      ctx.lineTo(bx + 110, 720);
-      ctx.closePath();
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(bx + 260, 720);
-      ctx.lineTo(bx + 320, 360);
-      ctx.lineTo(bx + 400, 720);
-      ctx.closePath();
-      ctx.fill();
+    if (th.bright) {
+      // 白昼关：近景换成阔叶灌木，不用针叶树尖，贴近参考图的植被感
+      for (let i = -1; i < 5; i += 1) {
+        const bx = off3 + i * 520;
+        ctx.fillStyle = shade(th.near, -0.24);
+        for (let k = 0; k < 3; k += 1) {
+          const cxx = bx + 70 + k * 78 + hash01(i * 5 + k) * 36;
+          const cyy = 610 - k * 22;
+          ctx.beginPath();
+          ctx.ellipse(cxx, cyy, 64 - k * 10, 38 - k * 6, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    } else {
+      ctx.fillStyle = shade(th.near, -0.55);
+      for (let i = -1; i < 5; i++) {
+        const bx = off3 + i * 520;
+        ctx.beginPath();
+        ctx.moveTo(bx, 720);
+        ctx.lineTo(bx + 40, 300);
+        ctx.lineTo(bx + 110, 720);
+        ctx.closePath();
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(bx + 260, 720);
+        ctx.lineTo(bx + 320, 360);
+        ctx.lineTo(bx + 400, 720);
+        ctx.closePath();
+        ctx.fill();
+      }
     }
 
     // 空气中漂浮的孢子尘：位置由 hash 决定，随镜头做最慢一档视差
@@ -4244,8 +4301,8 @@
       const hb = hash01(i * 9.1 + 4);
       const px = ((hx * (W + 200) - camera.x * 0.18 + elapsed * 12 * (0.4 + hb)) % (W + 200) + W + 200) % (W + 200) - 100;
       const py = 90 + hb * 520 + Math.sin(elapsed * 0.8 + i) * 10;
-      ctx.globalAlpha = 0.10 + hb * 0.18;
-      ctx.fillStyle = i % 7 === 0 ? '#b7e34a' : '#d8fff7';
+      ctx.globalAlpha = (th.bright ? 0.2 : 0.1) + hb * 0.22;
+      ctx.fillStyle = i % 7 === 0 ? '#b7e34a' : (th.bright ? '#ffffff' : '#d8fff7');
       ctx.beginPath();
       ctx.arc(px, py, 1.2 + hb * 1.6, 0, Math.PI * 2);
       ctx.fill();
@@ -4525,6 +4582,18 @@
         ctx.beginPath();
         ctx.arc(rx, b.y + 12, 2, 0, Math.PI * 2);
         ctx.fill();
+      }
+      // 白昼关：方块顶部爬一层青绿苔藓，呼应“植被吞没废墟”
+      if (th.bright) {
+        ctx.fillStyle = 'rgba(52,118,98,.5)';
+        for (let gx = b.x + 18; gx < b.x + b.w - 6; gx += 54) {
+          const hh = 4 + hash01(gx) * 7;
+          ctx.beginPath();
+          ctx.moveTo(gx - 7, b.y + 1);
+          ctx.quadraticCurveTo(gx, b.y - hh, gx + 7, b.y + 1);
+          ctx.closePath();
+          ctx.fill();
+        }
       }
     }
 
@@ -6230,7 +6299,7 @@
     const p = player;
     const h = p.h;
     const flick = p.invuln > 0 && Math.floor(p.invuln * 18) % 2 === 0;
-    groundShadow(p.x, p.y + 2, p.stance === 'prone' ? 36 : 28, 0.34);
+    groundShadow(p.x, p.y + 2, p.stance === 'prone' ? 34 : 20, 0.3);
     if (flick) ctx.globalAlpha = 0.45;
 
     ctx.save();
@@ -6251,21 +6320,21 @@
       ctx.restore();
 
       ctx.rotate(p.facing * t * Math.PI * 1.6);
-      ctx.fillStyle = vgrad(-70, -6, '#f2eee0', '#9ea698');
-      rr(-34, -70, 68, 64, 22);
+      ctx.fillStyle = vgrad(-60, -6, '#f2f6ef', '#a9b6ae');
+      rr(-28, -60, 56, 54, 20);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(30,40,36,.5)';
+      ctx.strokeStyle = 'rgba(30,40,36,.45)';
       ctx.lineWidth = 2;
       ctx.stroke();
       ctx.fillStyle = alpha('#e8843c', 0.9);
-      ctx.fillRect(-30, -66, 26, 8);
+      ctx.fillRect(-24, -56, 22, 7);
       // 蜷起的护甲与头盔
-      ctx.fillStyle = '#59645c';
-      rr(-26, -54, 30, 22, 8);
+      ctx.fillStyle = '#d7dfd5';
+      rr(-22, -46, 26, 18, 7);
       ctx.fill();
-      ctx.fillStyle = '#2b3a31';
+      ctx.fillStyle = '#26332d';
       ctx.beginPath();
-      ctx.arc(-14, -46, 11, 0, Math.PI * 2);
+      ctx.arc(-13, -38, 8.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
       ctx.globalAlpha = 1;
@@ -6273,142 +6342,193 @@
     }
 
     if (p.stance === 'prone') {
-      ctx.fillStyle = vgrad(-42, -6, '#f2eee0', '#9ea698');
-      rr(-46, -40, 88, 34, 12);
+      ctx.fillStyle = vgrad(-36, -6, '#f2f6ef', '#a9b6ae');
+      rr(-44, -34, 80, 28, 10);
       ctx.fill();
       ctx.strokeStyle = 'rgba(30,40,36,.45)';
       ctx.lineWidth = 2;
       ctx.stroke();
       // 背包与腿
-      ctx.fillStyle = '#3f4b45';
-      rr(-40, -16, 70, 16, 7);
+      ctx.fillStyle = '#7d8a80';
+      rr(-38, -14, 62, 14, 6);
       ctx.fill();
-      ctx.fillStyle = '#2b3a31';
+      ctx.fillStyle = '#d7dfd5';
       ctx.beginPath();
-      ctx.arc(p.facing > 0 ? 30 : -30, -34, 14, 0, Math.PI * 2);
+      ctx.arc(p.facing > 0 ? 28 : -28, -30, 9.5, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#d8fff7';
-      ctx.fillRect(p.facing > 0 ? 34 : -40, -38, 8, 4);
+      ctx.fillStyle = '#26332d';
+      ctx.fillRect(p.facing > 0 ? 24 : -32, -32, 8, 4);
+      ctx.fillStyle = alpha('#a9eee3', 0.9);
+      ctx.fillRect(p.facing > 0 ? 28 : -30, -31, 5, 2);
       ctx.fillStyle = '#e8843c';
-      ctx.fillRect(p.facing > 0 ? -30 : 8, -42, 22, 7);
-      drawGun(-6, -30);
+      ctx.fillRect(p.facing > 0 ? -28 : 8, -36, 20, 6);
+      drawGun(-6, -26);
     } else {
       const bodyTop = -h + 26;
       const bodyH = h - 26;
 
       // 后侧手臂：比躯干暗一档，先把纵深拉开
-      ctx.fillStyle = '#4b554e';
-      rr(p.facing > 0 ? -22 : 8, bodyTop + 18, 16, bodyH - 18, 7);
+      ctx.fillStyle = '#6b766d';
+      rr(p.facing > 0 ? -16 : 6, bodyTop + 8, 11, bodyH - 12, 5);
       ctx.fill();
 
-      // 背包
-      ctx.fillStyle = vgrad(bodyTop + 8, bodyTop + 58, '#4a5850', '#2b352f');
-      rr(p.facing > 0 ? -30 : 12, bodyTop + 10, 18, 46, 7);
+      // 背包：轻便救援包，不挂满零件
+      ctx.fillStyle = vgrad(bodyTop + 8, bodyTop + 38, '#7d8a80', '#525e56');
+      rr(p.facing > 0 ? -22 : 11, bodyTop + 10, 12, 30, 5);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(20,30,26,.5)';
+      ctx.strokeStyle = 'rgba(40,52,44,.45)';
       ctx.lineWidth = 1.5;
       ctx.stroke();
 
-      // 双腿（前后各一档明暗）+ 靴子
-      ctx.fillStyle = '#4f5a53';
-      rr(-16, -36, 15, 34, 6);
+      // 双腿：白灰护胫 + 深色关节，前后各一档明暗，中间留缝
+      ctx.fillStyle = '#7e8a80';
+      rr(-11, -40, 8, 40, 4);
       ctx.fill();
-      ctx.fillStyle = '#6d7a72';
-      rr(-2, -36, 16, 34, 6);
+      ctx.fillStyle = vgrad(-40, 0, '#e9eee7', '#b6c1b7');
+      rr(2, -40, 8, 40, 4);
       ctx.fill();
-      ctx.fillStyle = '#2b3a31';
-      rr(-17, -10, 17, 10, 4);
+      ctx.strokeStyle = 'rgba(52,66,58,.35)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      // 膝甲与靴子
+      ctx.fillStyle = '#f2f6ef';
+      rr(-13, -27, 10, 9, 3);
       ctx.fill();
-      rr(-1, -10, 18, 10, 4);
+      rr(3, -27, 10, 9, 3);
+      ctx.fill();
+      ctx.fillStyle = '#4a564e';
+      rr(-13, -8, 11, 8, 3);
+      ctx.fill();
+      rr(3, -8, 11, 8, 3);
       ctx.fill();
 
-      // 躯干：上亮下暗的竖直渐变
-      ctx.fillStyle = vgrad(bodyTop, bodyTop + bodyH, '#f4f0e2', '#9aa094');
-      rr(-19, bodyTop, 38, bodyH, 13);
+      // 躯干：贴身躯干 + 白灰分段护甲
+      ctx.fillStyle = vgrad(bodyTop, bodyTop + bodyH, '#4c5b53', '#36453d');
+      rr(-13, bodyTop, 26, bodyH, 11);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(24,34,30,.5)';
+      ctx.strokeStyle = 'rgba(20,30,26,.55)';
       ctx.lineWidth = 2;
       ctx.stroke();
 
-      // 胸甲与肩甲
-      ctx.fillStyle = vgrad(bodyTop + 4, bodyTop + 32, '#78867d', '#414e48');
-      rr(-22, bodyTop + 6, 44, 26, 8);
+      // 胸甲：三块分段，上亮下暗，接缝读出层次
+      ctx.fillStyle = vgrad(bodyTop + 3, bodyTop + 24, '#f4f8f2', '#ccd6cc');
+      rr(-14, bodyTop + 3, 28, 21, 6);
       ctx.fill();
-      ctx.fillStyle = alpha('#cfe6dc', 0.5);
-      ctx.fillRect(-19, bodyTop + 8, 38, 2);
-      ctx.fillStyle = '#59645c';
+      ctx.strokeStyle = 'rgba(52,66,58,.45)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = vgrad(bodyTop + 26, bodyTop + 42, '#e6ece4', '#b9c4ba');
+      rr(-12, bodyTop + 26, 24, 16, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#f4f8f2';
+      rr(-10, bodyTop + 44, 20, 10, 4);
+      ctx.fill();
+      ctx.stroke();
+      // 肩甲
+      ctx.fillStyle = vgrad(bodyTop + 2, bodyTop + 16, '#f7faf5', '#c3cec4');
       ctx.beginPath();
-      ctx.ellipse(p.facing > 0 ? 14 : -14, bodyTop + 14, 10, 7, -0.2 * p.facing, 0, Math.PI * 2);
+      ctx.ellipse(p.facing > 0 ? 11 : -11, bodyTop + 8, 7, 5, -0.2 * p.facing, 0, Math.PI * 2);
       ctx.fill();
+      ctx.strokeStyle = 'rgba(52,66,58,.4)';
+      ctx.stroke();
       // 腰带
-      ctx.fillStyle = '#3f4b45';
-      rr(-20, -34, 40, 18, 6);
+      ctx.fillStyle = '#55625a';
+      rr(-14, -38, 28, 12, 4);
       ctx.fill();
       ctx.fillStyle = '#e8843c';
-      ctx.fillRect(p.facing > 0 ? -4 : -8, -30, 10, 6);
+      ctx.fillRect(p.facing > 0 ? -3 : -7, -36, 8, 6);
 
-      // 头盔：径向渐变 + 面罩反光
+      // 头盔：6.5–7 头身的小头，半脸过滤装置，露出眼部
       const hx = 0;
-      const hy = bodyTop - 14;
-      const hg = ctx.createRadialGradient(hx - 5, hy - 6, 3, hx, hy, 20);
-      hg.addColorStop(0, '#4a5a51');
-      hg.addColorStop(1, '#1e2a24');
+      const hy = bodyTop - 13;
+      const hg = ctx.createRadialGradient(hx - 3, hy - 4, 2, hx, hy, 12);
+      hg.addColorStop(0, '#f6faf5');
+      hg.addColorStop(1, '#b9c5bb');
       ctx.fillStyle = hg;
       ctx.beginPath();
-      ctx.arc(hx, hy, 17, 0, Math.PI * 2);
+      ctx.arc(hx, hy, 10.5, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(10,16,13,.7)';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(40,54,46,.55)';
+      ctx.lineWidth = 1.8;
       ctx.stroke();
-      // 面罩
-      ctx.fillStyle = '#cfd8ce';
-      rr(-10, hy - 4, 20, 8, 3);
+      // 护目镜：横贯的深色带 + 青色反光
+      ctx.fillStyle = '#26332d';
+      rr(-8, hy - 2, 16, 5, 2);
       ctx.fill();
-      ctx.fillStyle = alpha('#9ad8ff', 0.85);
-      ctx.fillRect(p.facing > 0 ? 2 : -10, hy - 2, 8, 4);
-      // 通讯天线
-      const ant = Math.sin(elapsed * 3) * 3;
-      ctx.strokeStyle = '#9faa9f';
-      ctx.lineWidth = 2;
+      ctx.fillStyle = alpha('#a9eee3', 0.9);
+      ctx.fillRect(p.facing > 0 ? 0 : -7, hy - 1, 7, 2.5);
+      // 下半脸过滤罩 + 侧管
+      ctx.fillStyle = '#d7dfd5';
+      rr(-6, hy + 3, 12, 5, 2);
+      ctx.fill();
+      ctx.strokeStyle = '#9aa69b';
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.moveTo(hx - p.facing * 10, hy - 12);
-      ctx.lineTo(hx - p.facing * 18 + ant, hy - 30);
+      ctx.moveTo(p.facing > 0 ? 5 : -5, hy + 6);
+      ctx.quadraticCurveTo(p.facing > 0 ? 11 : -11, hy + 9, p.facing > 0 ? 9 : -9, hy + 14);
+      ctx.stroke();
+      // 通讯天线
+      const ant = Math.sin(elapsed * 3) * 2;
+      ctx.strokeStyle = '#9aa69b';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(hx - p.facing * 7, hy - 8);
+      ctx.lineTo(hx - p.facing * 12 + ant, hy - 19);
       ctx.stroke();
       ctx.fillStyle = '#57d0c3';
       ctx.beginPath();
-      ctx.arc(hx - p.facing * 18 + ant, hy - 31, 2.6, 0, Math.PI * 2);
+      ctx.arc(hx - p.facing * 12 + ant, hy - 20, 2, 0, Math.PI * 2);
       ctx.fill();
 
-      // 围巾：两段飘带，随风与移动速度摆动
-      const flap = Math.sin(elapsed * 8) * 4 + clamp(Math.abs(p.vx) / 260, 0, 1) * 6;
+      // 围巾：短款，最远只到腰际，边缘留磨损缺口
+      const flap = Math.sin(elapsed * 8) * 2 + clamp(Math.abs(p.vx) / 260, 0, 1) * 4;
       ctx.fillStyle = '#e8843c';
-      ctx.fillRect(-17, bodyTop + 2, 34, 9);
+      rr(-11, bodyTop + 1, 22, 6, 3);
+      ctx.fill();
       ctx.beginPath();
-      ctx.moveTo(0, bodyTop + 4);
-      ctx.lineTo(-p.facing * 30, bodyTop + 16 + flap);
-      ctx.lineTo(-p.facing * 22, bodyTop + 28 + flap * 0.6);
-      ctx.lineTo(0, bodyTop + 12);
+      ctx.moveTo(0, bodyTop + 3);
+      ctx.lineTo(-p.facing * 18, bodyTop + 10 + flap);
+      ctx.lineTo(-p.facing * 14, bodyTop + 20 + flap * 0.5);
+      ctx.lineTo(0, bodyTop + 8);
       ctx.closePath();
       ctx.fill();
       ctx.fillStyle = alpha('#b85f2a', 0.9);
       ctx.beginPath();
-      ctx.moveTo(-p.facing * 6, bodyTop + 8);
-      ctx.lineTo(-p.facing * 40, bodyTop + 26 + flap);
-      ctx.lineTo(-p.facing * 30, bodyTop + 34 + flap * 0.5);
-      ctx.lineTo(-p.facing * 5, bodyTop + 14);
+      ctx.moveTo(-p.facing * 3, bodyTop + 6);
+      ctx.lineTo(-p.facing * 24, bodyTop + 15 + flap);
+      ctx.lineTo(-p.facing * 18, bodyTop + 22 + flap * 0.5);
+      ctx.lineTo(-p.facing * 2, bodyTop + 10);
       ctx.closePath();
       ctx.fill();
 
-      // 过滤器
-      const fglow = 0.7 + Math.sin(elapsed * 4) * 0.3;
-      ctx.fillStyle = alpha('#57d0c3', fglow);
+      // 胸口青绿过滤器：直径约为肩宽三分之一，持续微亮
+      const fglow = 0.65 + Math.sin(elapsed * 4) * 0.25;
+      const fy2 = bodyTop + 34;
+      ctx.fillStyle = alpha('#57d0c3', 0.26 * fglow);
       ctx.beginPath();
-      ctx.arc(0, bodyTop + 40, 6, 0, Math.PI * 2);
+      ctx.arc(0, fy2, 11, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = '#d8fff7';
-      ctx.lineWidth = 1.5;
+      ctx.fillStyle = alpha('#4fd8c8', fglow);
+      ctx.beginPath();
+      ctx.arc(0, fy2, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#e8fff9';
+      ctx.lineWidth = 1.2;
       ctx.stroke();
-      drawGun(0, p.stance === 'crouch' ? -62 : -100);
+      // 救援符号：断开的圆环 + 向上折线
+      const sx2 = p.facing > 0 ? 7 : -7;
+      ctx.strokeStyle = 'rgba(232,132,60,.9)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(sx2, bodyTop + 12, 3.4, 0.6, 5.0);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(sx2 - 1.8, bodyTop + 13);
+      ctx.lineTo(sx2, bodyTop + 10);
+      ctx.lineTo(sx2 + 1.8, bodyTop + 13);
+      ctx.stroke();
+      drawGun(0, p.stance === 'crouch' ? bodyTop + 14 : bodyTop + 18);
     }
 
     ctx.restore();
@@ -6426,9 +6546,12 @@
     ctx.translate(lx, ly);
     ctx.rotate(ang);
     const gunLen = weapon === 'shotgun' ? 34 : weapon === 'rail' ? 52 : weapon === 'grenade' ? 30 : 42;
-    ctx.fillStyle = weapon === 'shotgun' ? '#c9a26a' : weapon === 'rail' ? '#7fb6d8' : weapon === 'grenade' ? '#a8a06a' : '#cfd8ce';
+    ctx.fillStyle = weapon === 'shotgun' ? '#8a6f4a' : weapon === 'rail' ? '#4f7f9e' : weapon === 'grenade' ? '#6f6a3f' : '#46534d';
     rr(0, -5, gunLen, 10, 4);
     ctx.fill();
+    // 枪身上沿受光，避免在白昼背景里变成一块白板
+    ctx.fillStyle = 'rgba(226,238,230,.45)';
+    ctx.fillRect(3, -4, gunLen - 6, 2);
     ctx.fillStyle = '#2b3a31';
     ctx.fillRect(4, 2, 12, 8);
     if (p.muzzle > 0) {
@@ -6444,15 +6567,24 @@
   // 暗角：压住屏幕四角，让主体更集中；低血量时更重。
   function drawVignette() {
     if (state === 'title') return;
-    const strength = 0.5 + (player ? (1 - player.hp / Math.max(1, player.maxHp)) * 0.3 : 0);
+    const th = currentTheme();
+    const strength = (th.bright ? 0.26 : 0.5) + (player ? (1 - player.hp / Math.max(1, player.maxHp)) * 0.3 : 0);
     const grad = ctx.createRadialGradient(W / 2, H / 2, H * 0.34, W / 2, H / 2, H * 0.86);
     grad.addColorStop(0, 'rgba(0,0,0,0)');
-    grad.addColorStop(1, 'rgba(0,0,0,' + strength.toFixed(2) + ')');
+    grad.addColorStop(1, th.bright ? 'rgba(20,58,50,' + strength.toFixed(2) + ')' : 'rgba(0,0,0,' + strength.toFixed(2) + ')');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, W, H);
   }
 
   function drawHUD() {
+    // 白昼关的亮背景会把浅色 HUD 吃掉，顶部压一层暗色渐变保证可读
+    if (currentTheme().bright) {
+      const scrim = ctx.createLinearGradient(0, 0, 0, 176);
+      scrim.addColorStop(0, 'rgba(8,32,27,.6)');
+      scrim.addColorStop(1, 'rgba(8,32,27,0)');
+      ctx.fillStyle = scrim;
+      ctx.fillRect(0, 0, W, 176);
+    }
     // 生命
     ctx.textAlign = 'left';
     for (let i = 0; i < player.maxHp; i++) {
@@ -6746,13 +6878,13 @@
     }
   }
 
-  // 开场的无线电简报：左下角浮层，读不读都不影响操作。
+  // 开场的无线电简报：右下角浮层，避开出生点，读不读都不影响操作。
   function drawBriefing() {
     const s = STORY[briefingIndex] || STORY[0];
     const alpha = clamp(briefingT / 0.5, 0, 1);
     ctx.save();
     ctx.globalAlpha = alpha;
-    const boxX = 64;
+    const boxX = W - 624;
     const boxY = H - 232;
     const boxW = 560;
     const boxH = 176;
@@ -6851,7 +6983,7 @@
       ctx.fillRect(W / 2 - lineW / 2, 208, lineW, 2);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.21', W / 2, 238);
+      ctx.fillText('灰盒可玩原型 v0.22', W / 2, 238);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('三年前，一支救援队在禁区失联；白塔封锁了整片区域。', W / 2, 288);
