@@ -68,6 +68,14 @@
   const MOD_SLOTS = 3;
   const RECYCLE_FULL = 3;
   const RECYCLE_MAG_KILLS = 12;
+  // 粒子和子弹都有硬上限，超了丢最旧的一批，避免长时间战斗后卡顿。
+  const MAX_PARTICLES = 260;
+  const MAX_BULLETS = 140;
+
+  function trimOldest(list, max) {
+    if (list.length > max) list.splice(0, list.length - max);
+    return list;
+  }
 
   // 首关三候选固定为三个 I 级改件，都不改玩家基础能力。
   const MOD_POOL = [
@@ -413,11 +421,13 @@
 
   function movePause(dir) {
     pauseIndex = (pauseIndex + dir + PAUSE_ITEMS.length) % PAUSE_ITEMS.length;
+    sfx('menuMove');
     return pauseIndex;
   }
 
   function moveSettings(dir) {
     settingsIndex = (settingsIndex + dir + SETTINGS_ITEMS.length) % SETTINGS_ITEMS.length;
+    sfx('menuMove');
     return settingsIndex;
   }
 
@@ -425,12 +435,14 @@
     if (state !== 'play') return false;
     pauseIndex = 0;
     state = 'pause';
+    sfx('menuConfirm');
     return true;
   }
 
   function activatePause() {
     const item = PAUSE_ITEMS[pauseIndex];
     if (!item) return false;
+    if (item.id !== 'settings') sfx('menuConfirm');
     if (item.id === 'resume') {
       state = 'play';
     } else if (item.id === 'settings') {
@@ -448,6 +460,7 @@
     settingsReturn = from;
     settingsIndex = 0;
     state = 'settings';
+    sfx('menuConfirm');
     return true;
   }
 
@@ -477,6 +490,7 @@
   function activateSettings() {
     const item = SETTINGS_ITEMS[settingsIndex];
     if (!item) return false;
+    sfx('menuConfirm');
     if (item.id === 'back') {
       state = settingsReturn === 'pause' ? 'pause' : 'title';
       return true;
@@ -740,6 +754,7 @@
       e.action = 'idle';
       e.actionT = 0.9;
       showToast('核心暴露 · 反击窗口');
+      sfx('phase');
       burst(e.x, e.y - 130, '#57d0c3', 26, 280);
       shake = Math.max(shake, 9);
     }
@@ -846,6 +861,7 @@
     player.rollCd = 0.66;
     player.rollDir = player.facing;
     player.h = PLAYER.rollH;
+    sfx('roll');
   }
 
   function tryJump() {
@@ -861,19 +877,23 @@
     player.vy = -PLAYER.jump;
     player.onGround = false;
     player.coyote = 0;
+    sfx('jump');
   }
 
   function switchWeapon() {
     if (state !== 'play') return;
     if (weapon === 'rifle') {
       if (ammo <= 0) {
+        sfx('empty');
         showToast('散射弹药耗尽');
         return;
       }
       weapon = 'shotgun';
+      sfx('switchWeapon');
       showToast('切换：弧光散射 · ' + ammo + ' 发（需手动射击）');
     } else {
       weapon = 'rifle';
+      sfx('switchWeapon');
       showToast('切换：脉冲步枪 · 无限');
     }
   }
@@ -955,6 +975,7 @@
     if (state !== 'reward' || !rewardPanel) return false;
     const card = rewardPanel.cards[index];
     if (!card) return false;
+    sfx('menuConfirm');
 
     if (card.duplicate) {
       build.recycle = Math.min(RECYCLE_FULL, build.recycle + 1);
@@ -982,6 +1003,7 @@
     rewardPanel.rerollUsed = true;
     rewardPanel.canReroll = false;
     rewardPanel.cards = dealRewardCards();
+    sfx('card');
     showToast('回收满格 · 重掷一次');
     return true;
   }
@@ -1089,6 +1111,16 @@
     pickupAmmo() { tone(740, 0.1, { type: 'triangle', gain: 0.12 }); },
     pickupHealth() { tone(587, 0.12, { type: 'sine', gain: 0.12 }); },
     pickupCache() { tone(880, 0.12, { type: 'sine', gain: 0.12 }); tone(1174, 0.12, { type: 'sine', gain: 0.1, delay: 0.07 }); },
+    jump() { tone(300, 0.12, { type: 'triangle', gain: 0.1, to: 520 }); },
+    roll() { noise(0.14, { gain: 0.1, filter: 700, q: 0.9 }); tone(180, 0.12, { type: 'sine', gain: 0.07, to: 120 }); },
+    land() { noise(0.1, { gain: 0.12, filter: 260, q: 0.8 }); tone(90, 0.1, { type: 'sine', gain: 0.1, to: 60 }); },
+    switchWeapon() { tone(520, 0.06, { type: 'square', gain: 0.08 }); tone(700, 0.07, { type: 'square', gain: 0.08, delay: 0.06 }); },
+    empty() { tone(220, 0.05, { type: 'square', gain: 0.06 }); noise(0.05, { gain: 0.06, filter: 1200, q: 2 }); },
+    enemyWarn() { tone(420, 0.1, { type: 'square', gain: 0.09 }); tone(420, 0.08, { type: 'square', gain: 0.07, delay: 0.14 }); },
+    enemyDeath() { noise(0.18, { gain: 0.16, filter: 1200, q: 0.9 }); tone(160, 0.16, { type: 'sawtooth', gain: 0.1, to: 60 }); },
+    phase() { tone(110, 0.4, { type: 'sawtooth', gain: 0.16, to: 220 }); tone(220, 0.3, { type: 'sine', gain: 0.12, delay: 0.18, to: 330 }); },
+    menuMove() { tone(440, 0.05, { type: 'square', gain: 0.07 }); },
+    menuConfirm() { tone(660, 0.08, { type: 'triangle', gain: 0.1 }); tone(880, 0.1, { type: 'triangle', gain: 0.09, delay: 0.06 }); },
   };
 
   // 连续命中同一个目标时做 30 ms 节流，避免叠成噪音。
@@ -1245,6 +1277,7 @@
       } else if (e.cd <= 0 && dist < 820 && los(e.x, e.y - e.h * 0.7, player.x, player.y - player.h * 0.6)) {
         e.tele = 0.65;
         e.cd = 2.4;
+        sfx('enemyWarn');
       }
     }
 
@@ -1272,6 +1305,7 @@
       } else if (e.cd <= 0 && dist < 860 && los(e.x, e.y - e.h * 0.6, player.x, player.y - player.h * 0.6)) {
         e.tele = 0.5;
         e.cd = 1.9;
+        sfx('enemyWarn');
       }
     }
   }
@@ -1386,9 +1420,11 @@
     for (const b of blocks) {
       if (overlapBox(pbox(), b)) {
         if (p.vy > 0) {
+          const impact = p.vy;
           p.y = b.y;
           p.vy = 0;
           p.onGround = true;
+          if (impact > 620) sfx('land');
         } else if (p.vy < 0) {
           p.y = b.y + b.h + p.h;
           p.vy = 0;
@@ -1398,9 +1434,11 @@
 
     for (const pl of platforms) {
       if (p.vy >= 0 && prevBottom <= pl.y + 2 && p.y >= pl.y && p.x + p.w / 2 > pl.x && p.x - p.w / 2 < pl.x + pl.w) {
+        const impact = p.vy;
         p.y = pl.y;
         p.vy = 0;
         p.onGround = true;
+        if (impact > 620) sfx('land');
       }
     }
 
@@ -1572,6 +1610,7 @@
   }
 
   function updateBullets(dt) {
+    trimOldest(bullets, MAX_BULLETS);
     for (const b of bullets) {
       b.life -= dt;
       b.x += b.vx * dt;
@@ -1613,6 +1652,7 @@
             sfx(e.type === 'boss' || e.type === 'turret' ? 'hitShell' : 'hitFlesh');
             if (e.hp <= 0) {
               e.dead = true;
+              sfx('enemyDeath');
               burst(e.x, e.y - e.h / 2, e.type === 'turret' ? '#ff9a6a' : e.type === 'boss' ? '#57d0c3' : '#b7e34a', e.type === 'boss' ? 40 : 18, e.type === 'boss' ? 320 : 220);
               shake = Math.max(shake, e.type === 'boss' ? 13 : 5);
 
@@ -1667,6 +1707,7 @@
   }
 
   function updateParticles(dt) {
+    trimOldest(particles, MAX_PARTICLES);
     for (const p of particles) {
       p.life -= dt;
       p.x += p.vx * dt;
@@ -3060,7 +3101,7 @@
     openPause, movePause, activatePause, openSettings, moveSettings, adjustSetting, activateSettings,
     settingsValue, volumeGain, shakeOffset, layoutTouch,
     saveGame, loadSave, saveSummary, hasSaveRecord, cycleDifficulty, isHardcore,
-    padSnapshot, pollGamepad,
+    padSnapshot, pollGamepad, burst,
     drawWorld, drawHUD, drawOverlay,
     get state() { return state; },
     get player() { return player; },
@@ -3103,6 +3144,9 @@
     get padMoveX() { return padMoveX; },
     get padFireHeld() { return padFireHeld; },
     get padDeadzone() { return PAD_DEADZONE; },
+    get particles() { return particles; },
+    get maxParticles() { return MAX_PARTICLES; },
+    get maxBullets() { return MAX_BULLETS; },
   };
 
   // 初始化
