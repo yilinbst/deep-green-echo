@@ -1,4 +1,6 @@
-/* 深绿回声 · 灰盒原型 v0.24
+/* 深绿回声 · 灰盒原型 v0.25
+ * v0.25：敌人立绘——八种敌人各一张同风格位图（合计约 560 KB），运行时抠图按判定盒缩放、随移动摆动，
+ *        开火前的瞄准线仍用程序化绘制；地面改为湿石板（裂缝、碎石、湿痕），敌人轻微提亮以贴合白昼场景。
  * v0.24：位图场景层（L3）——六关各一张手绘感背景（共 3.7 MB），按每关标定高度铺满、随镜头低倍率视差，
  *        叠加统一色调（soft-light）、细颗粒、青绿暗角与地面植被接缝；标题页也用第一关背景压暗作底；
  *        主角位图补跑动起伏与前倾，背景就绪时自动隐藏程序化远景/灌木，图片缺失仍回退程序化。
@@ -4623,23 +4625,72 @@
         ctx.fillStyle = 'rgba(4,10,8,.34)';
         ctx.fillRect(b.x + 8, b.y + b.h, Math.max(0, b.w - 16), 14);
       }
-      ctx.fillStyle = vgrad(b.y, b.y + b.h, shade(th.ground, 0.42), shade(th.ground, -0.34));
+      const groundArt = artPresent() && th.bright && b.y === GROUND_Y;
+      ctx.fillStyle = groundArt
+        ? vgrad(b.y, b.y + b.h, shade(th.ground, 0.06), shade(th.ground, -0.52))
+        : vgrad(b.y, b.y + b.h, shade(th.ground, 0.42), shade(th.ground, -0.34));
       ctx.fillRect(b.x, b.y, b.w, b.h);
-      // 石面斑驳：确定性椭圆斑块，让大色块有“被风化过”的层次
+      // 石面斑驳：确定性椭圆斑块，让大色块有“被风化过”的层次（有背景图的地面改用裂缝/碎石）
       ctx.save();
       ctx.beginPath();
       ctx.rect(b.x, b.y, b.w, b.h);
       ctx.clip();
-      for (let mi = 0; mi < Math.max(4, Math.floor(b.w / 46)); mi += 1) {
-        const mx = b.x + hash01(b.x * 0.7 + mi * 3.1) * b.w;
-        const my = b.y + hash01(b.x * 1.3 + mi * 5.7) * b.h;
-        const mr = 10 + hash01(b.x + mi * 7.7) * 22;
-        ctx.fillStyle = alpha(shade(th.ground, mi % 2 ? 0.22 : -0.3), 0.16);
-        ctx.beginPath();
-        ctx.ellipse(mx, my, mr, mr * 0.5, hash01(mi + b.x) * 3, 0, Math.PI * 2);
-        ctx.fill();
+      if (!groundArt) {
+        for (let mi = 0; mi < Math.max(4, Math.floor(b.w / 46)); mi += 1) {
+          const mx = b.x + hash01(b.x * 0.7 + mi * 3.1) * b.w;
+          const my = b.y + hash01(b.x * 1.3 + mi * 5.7) * b.h;
+          const mr = 10 + hash01(b.x + mi * 7.7) * 22;
+          ctx.fillStyle = alpha(shade(th.ground, mi % 2 ? 0.22 : -0.3), 0.16);
+          ctx.beginPath();
+          ctx.ellipse(mx, my, mr, mr * 0.5, hash01(mi + b.x) * 3, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
       ctx.restore();
+
+      // 湿石板地面：裂缝 + 碎石 + 湿痕，避免地面变成一条灰带
+      if (groundArt) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(b.x, b.y, b.w, b.h);
+        ctx.clip();
+        ctx.strokeStyle = 'rgba(18,34,28,.34)';
+        ctx.lineWidth = 1.4;
+        for (let ci = 0; ci < Math.floor(b.w / 120); ci += 1) {
+          const sx = b.x + 40 + hash01(b.x + ci * 3) * (b.w - 80);
+          let cy2 = b.y + 2;
+          let cxx = sx;
+          ctx.beginPath();
+          ctx.moveTo(cxx, cy2);
+          for (let seg = 0; seg < 3; seg += 1) {
+            cxx += (hash01(sx + seg) - 0.5) * 26;
+            cy2 += 12 + hash01(sx + seg * 2) * 14;
+            ctx.lineTo(cxx, cy2);
+          }
+          ctx.stroke();
+        }
+        for (let pi = 0; pi < Math.floor(b.w / 60); pi += 1) {
+          const px2 = b.x + 20 + hash01(b.x + pi * 5.1) * (b.w - 40);
+          const py2 = b.y + 14 + hash01(b.x + pi * 2.3) * (b.h - 26);
+          const pr = 1.5 + hash01(pi) * 2.4;
+          ctx.fillStyle = 'rgba(30,52,44,.32)';
+          ctx.beginPath();
+          ctx.ellipse(px2, py2 + 1, pr * 1.3, pr * 0.7, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = 'rgba(226,238,226,.55)';
+          ctx.beginPath();
+          ctx.ellipse(px2, py2, pr, pr * 0.6, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = 'rgba(40,86,74,.18)';
+        for (let wi = 0; wi < Math.floor(b.w / 220); wi += 1) {
+          const wx = b.x + 40 + hash01(b.x + wi * 7.3) * (b.w - 120);
+          ctx.beginPath();
+          ctx.ellipse(wx, b.y + 34, 40 + hash01(wi) * 30, 9, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
       // 底部接触阴影
       ctx.fillStyle = 'rgba(6,16,12,.26)';
       ctx.fillRect(b.x, b.y + b.h - 7, b.w, 7);
@@ -5890,7 +5941,104 @@
     }
   }
 
+  // ---------- 敌人立绘 ----------
+  // 每种敌人一张位图，运行时抠图后按判定盒缩放；预警线仍用程序化绘制，保证可读性。
+  const ENEMY_SPRITES = {
+    walker: 'assets/enemy-walker.jpg',
+    spitter: 'assets/enemy-spitter.jpg',
+    turret: 'assets/enemy-turret.jpg',
+    drone: 'assets/enemy-drone.jpg',
+    researcher: 'assets/enemy-researcher.jpg',
+    linkCell: 'assets/enemy-cell.jpg',
+    shieldTrooper: 'assets/enemy-shield.jpg',
+    sniperDrone: 'assets/enemy-sniper.jpg',
+  };
+  const enemyArt = {};
+
+  function loadEnemyArt() {
+    if (typeof Image !== 'function' || typeof document === 'undefined') return;
+    Object.keys(ENEMY_SPRITES).forEach(type => {
+      const img = new Image();
+      img.onload = () => {
+        const keyed = keyOutImage(img);
+        if (keyed) enemyArt[type] = keyed;
+      };
+      img.src = ENEMY_SPRITES[type];
+    });
+  }
+
+  function drawEnemyBitmap(e) {
+    const img = enemyArt[e.type];
+    if (!img) return false;
+    const floating = e.type === 'drone' || e.type === 'sniperDrone';
+    const h = e.h * (floating ? 1.5 : 1.3);
+    const w = h * (img.width / img.height);
+    const bob = Math.sin(elapsed * 3.2 + e.x * 0.03) * (floating ? 4 : 1.4);
+    ctx.save();
+    if (e.flash > 0) ctx.globalAlpha = 0.86;
+    // 立绘比程序化剪影暗一档，轻微提亮以贴合白昼场景（不支持 filter 的浏览器自动忽略）
+    try { ctx.filter = 'brightness(1.26)'; } catch (err2) { /* 忽略 */ }
+    ctx.translate(e.x + e.w / 2, e.y + e.h);
+    if ((e.facing || 1) < 0) ctx.scale(-1, 1);
+    ctx.drawImage(img, -w * 0.5, -h + bob, w, h);
+    ctx.restore();
+    return true;
+  }
+
+  // 位图敌人同样要有“要开火了”的提示：线越亮、越长，越接近出手
+  function drawEnemyTelegraph(e) {
+    if (!(e.tele > 0)) return;
+    const cx = e.x + e.w / 2;
+    const cy = e.y + e.h * 0.5;
+    const px = player.x + player.w / 2;
+    const py = player.y - player.h * 0.55;
+    const full = e.type === 'sniperDrone' ? 1.1 : 0.7;
+    const t = clamp(1 - e.tele / full, 0, 1);
+    if (e.type === 'sniperDrone') {
+      ctx.save();
+      ctx.globalAlpha = 0.16 + t * 0.5;
+      ctx.strokeStyle = '#ff5a4a';
+      ctx.lineWidth = 1 + t * 1.8;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(px, py);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+    if (e.type === 'spitter' || e.type === 'researcher') {
+      ctx.save();
+      ctx.globalAlpha = 0.12 + t * 0.32;
+      ctx.strokeStyle = '#b7e34a';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(px, py);
+      ctx.stroke();
+      ctx.restore();
+      glowBall(cx + 10, cy - 6, 5 + t * 4, '#b7e34a', 0.3);
+      return;
+    }
+    if (e.type === 'turret') {
+      ctx.save();
+      ctx.globalAlpha = 0.1 + t * 0.28;
+      ctx.strokeStyle = '#ffd479';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(cx + (e.facing || 1) * 24, cy - 2);
+      ctx.lineTo(px, py);
+      ctx.stroke();
+      ctx.restore();
+      glowBall(cx + (e.facing || 1) * 24, cy - 2, 4 + t * 4, '#ffd479', 0.35);
+    }
+  }
+
   function drawEnemy(e) {
+    // 有立绘就用立绘 + 程序化预警，缺图则走原来的矢量分支
+    if (drawEnemyBitmap(e)) {
+      drawEnemyTelegraph(e);
+      return;
+    }
     const x = e.x;
     const y = e.y;
     ctx.save();
@@ -7232,7 +7380,7 @@
       ctx.fillRect(W / 2 - lineW / 2, 208, lineW, 2);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.24', W / 2, 238);
+      ctx.fillText('灰盒可玩原型 v0.25', W / 2, 238);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('三年前，一支救援队在禁区失联；白塔封锁了整片区域。', W / 2, 288);
@@ -8021,6 +8169,7 @@
     get levelIndex() { return levelIndex; },
     get heroArt() { return heroArt; },
     get sceneArt() { return sceneArt; },
+    get enemyArt() { return enemyArt; },
     get backdrops() { return BACKDROPS; },
     get heroArtOn() { return heroArtOn; },
     set heroArtOn(v) { heroArtOn = !!v; },
@@ -8032,6 +8181,7 @@
   applyVolume();
   loadHeroArt();
   loadSceneArt();
+  loadEnemyArt();
   resetGame();
   state = 'title';
   requestAnimationFrame(frame);
