@@ -16,14 +16,15 @@ function winRun(api) {
   settle(api, 2.2);
 }
 
-test('两关数据都通过自检，第二关有自己的几何与敌人', () => {
+test('三关数据都通过自检，各关有自己的几何与敌人', () => {
   const api = loadGame();
-  assert.equal(api.levels.length, 2);
+  assert.equal(api.levels.length, 3);
   for (const lv of api.levels) {
     assert.deepEqual(Array.from(api.validateLevel(lv)), [], lv.id + ' 数据不合法');
   }
   assert.equal(api.level1.id, 'level-1');
   assert.equal(api.levels[1].id, 'level-2');
+  assert.equal(api.levels[2].id, 'level-3');
   assert.notEqual(api.levels[1].width, api.level1.width);
   assert.notEqual(api.levels[1].arena.left, api.level1.arena.left);
 });
@@ -46,7 +47,7 @@ test('loadLevel 切换关卡数据，并夹在合法范围', () => {
   assert.equal(api.bossArena.right, api.level.arena.right);
 
   api.loadLevel(99);
-  assert.equal(api.levelIndex, 1, '超出范围应夹到最后一关');
+  assert.equal(api.levelIndex, 2, '超出范围应夹到最后一关');
   api.loadLevel(-3);
   assert.equal(api.levelIndex, 0);
 });
@@ -61,11 +62,23 @@ test('通关后进入下一关，最后一关回标题', () => {
   assert.equal(api.state, 'play');
   assert.equal(api.level.id, 'level-2');
 
+  // 第二关同样是 Boss 关，打完继续推进到第三关。
   winRun(api);
   assert.equal(api.state, 'win');
+  assert.equal(api.advanceLevel(), true);
+  assert.equal(api.levelIndex, 2);
+  assert.equal(api.level.id, 'level-3');
+  assert.equal(api.state, 'play');
+
+  // 第三关目前是探索段：走到出口即完成。
+  api.player.x = api.level.exitX + 10;
+  api.player.y = 650;
+  settle(api, 1.6);
+  assert.equal(api.state, 'win');
+
   assert.equal(api.advanceLevel(), false);
   assert.equal(api.state, 'title');
-  assert.equal(api.levelIndex, 1, '最后一关不应越界');
+  assert.equal(api.levelIndex, 2, '最后一关不应越界');
 });
 
 test('进度按关卡分别记录，并记住到达过的最高关', () => {

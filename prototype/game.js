@@ -1,4 +1,6 @@
-/* 深绿回声 · 灰盒原型 v0.9
+/* 深绿回声 · 灰盒原型 v0.10
+ * v0.10：第三关「无声研究所」探索段——固定激光栅栏（周期开关 + 预警）、悬浮警戒球、
+ *        出口结算；关卡触发改为按 bossKind 判断，无 Boss 关卡走到出口即完成。
  * v0.9：第二关加入移动平台与升降水位——平台带基准点并携带玩家，水位按周期涨落，
  *       涨潮时减速并周期掉血；关卡自检新增移动平台与水位段配置校验。
  * v0.8：铁啮的钻头改为独立低位判定盒——突进时贴地危险带可视化，跳起可完全越过，
@@ -134,6 +136,8 @@
       if (!supported(c.x, y)) errors.push('检查点 ' + i + ' 悬空（' + c.x + '）');
     });
     (level.enemies || []).forEach((e, i) => {
+      // 悬浮警戒球本来就飞在空中，不参与落地支撑检查。
+      if (e.type === 'drone') return;
       if (!supported(e.x, e.y)) errors.push('敌人 ' + i + ' 悬空（' + e.type + ' @' + e.x + '）');
     });
 
@@ -151,6 +155,18 @@
       if (water.x1 < 0 || water.x2 > width) errors.push('水位段超出关卡宽度');
       if (!(water.rise >= 0)) errors.push('水位涨幅非法');
       if (!(water.period > 0)) errors.push('水位周期非法');
+    }
+
+    (level.lasers || []).forEach((l, i) => {
+      if (!(l.y1 < l.y2)) errors.push('激光 ' + i + ' 高度颠倒');
+      if (l.x < 0 || l.x > width) errors.push('激光 ' + i + ' 超出关卡宽度');
+      if (!(l.period > 0)) errors.push('激光 ' + i + ' 周期非法');
+      if (!(l.onTime > 0 && l.onTime < l.period)) errors.push('激光 ' + i + ' 开启时长非法');
+    });
+
+    if (level.exitX !== undefined) {
+      if (!(level.exitX > (level.spawn || {}).x)) errors.push('出口位置非法');
+      if (level.exitX > width) errors.push('出口超出关卡宽度');
     }
 
     return errors;
@@ -206,6 +222,62 @@
   };
 
   const LEVELS = [LEVEL_1, LEVEL_2];
+
+  // 第三关（探索段）：白色实验室，固定激光栅栏 + 悬浮警戒球；Boss「多臂实验体」后续批次补齐。
+  const LEVEL_3 = {
+    id: 'level-3',
+    name: '第三关 · 无声研究所',
+    width: 4600,
+    hint: '向右推进 · 抵达收容区出口',
+    spawn: { x: 160, y: GROUND_Y },
+    blocks: [
+      { x: 0, y: GROUND_Y, w: 4600, h: 70 },                    // 地面
+      { x: 700, y: 470, w: 220, h: 180 },                       // 培养槽
+      { x: 1300, y: 500, w: 260, h: 40 },                       // 观察平台
+      { x: 2000, y: 580, w: 140, h: 70 },                       // 实验台
+      { x: 2600, y: 520, w: 120, h: 130 },                      // 隔离墙
+      { x: 3300, y: 470, w: 240, h: 180 },                      // 收容舱
+    ],
+    platforms: [
+      { x: 380, y: 540, w: 180, h: 18 },
+      { x: 1050, y: 560, w: 160, h: 18 },
+      { x: 1750, y: 480, w: 220, h: 18 },
+      { x: 2280, y: 430, w: 200, h: 18 },
+      { x: 2950, y: 505, w: 180, h: 18 },
+      { x: 3700, y: 490, w: 200, h: 18 },
+    ],
+    enemies: [
+      { type: 'drone', x: 620, y: 430, w: 56, h: 56, hp: 3, maxHp: 3, cd: 1.8, tele: 0 },
+      { type: 'walker', x: 980, y: GROUND_Y, w: 70, h: 50, hp: 3, maxHp: 3 },
+      { type: 'spitter', x: 1350, y: 500, w: 64, h: 76, hp: 4, maxHp: 4, cd: 1.4, tele: 0 },
+      { type: 'turret', x: 2050, y: GROUND_Y, w: 54, h: 64, hp: 4, maxHp: 4, cd: 1.2, tele: 0, burstLeft: 0, burstCd: 0 },
+      { type: 'drone', x: 2150, y: 400, w: 56, h: 56, hp: 3, maxHp: 3, cd: 2.0, tele: 0 },
+      { type: 'walker', x: 2680, y: GROUND_Y, w: 70, h: 50, hp: 3, maxHp: 3 },
+      { type: 'spitter', x: 3400, y: 470, w: 64, h: 76, hp: 4, maxHp: 4, cd: 1.6, tele: 0 },
+      { type: 'turret', elite: true, x: 3550, y: GROUND_Y, w: 54, h: 64, hp: 8, maxHp: 8, cd: 1.0, tele: 0, burstLeft: 0, burstCd: 0 },
+      { type: 'drone', x: 3900, y: 430, w: 56, h: 56, hp: 3, maxHp: 3, cd: 1.8, tele: 0 },
+    ],
+    pickups: [
+      { x: 1600, y: GROUND_Y, type: 'ammo' },
+      { x: 2500, y: GROUND_Y, type: 'health' },
+      { x: 3100, y: GROUND_Y, type: 'cache' },
+      { x: 4050, y: GROUND_Y, type: 'health' },
+    ],
+    checkpoints: [
+      { x: 1850 },
+      { x: 3750 },
+    ],
+    // 激光栅栏：竖直光幕，按周期开 / 关，关之前有短暂预警。
+    lasers: [
+      { x: 1150, y1: 470, y2: GROUND_Y, period: 3.2, onTime: 1.4, phase: 0 },
+      { x: 2550, y1: 400, y2: GROUND_Y, period: 3.8, onTime: 1.3, phase: 0.35 },
+      { x: 3180, y1: 470, y2: GROUND_Y, period: 3.4, onTime: 1.2, phase: 0.7 },
+    ],
+    exitX: 4390,
+    arena: { cameraX: 3320, left: 4200, right: 4600 },
+  };
+
+  LEVELS.push(LEVEL_3);
   let levelIndex = 0;
 
   function currentLevel() {
@@ -738,6 +810,16 @@
     const w = currentLevel().water;
     if (!w) return false;
     return player.x > w.x1 && player.x < w.x2 && player.y > waterYAt();
+  }
+
+  // 激光栅栏三态：on 伤害、warn 即将开启、off 安全。
+  function laserPhase(l, t = elapsed) {
+    const period = l.period > 0 ? l.period : 1;
+    const at = ((t + (l.phase || 0) * period) % period + period) % period;
+    const onFrac = clamp(l.onTime / period, 0, 1);
+    if (at < onFrac) return 'on';
+    if (at > period - Math.min(0.4, period * 0.2)) return 'warn';
+    return 'off';
   }
 
   function resetGame() {
@@ -1674,6 +1756,24 @@
       }
     }
 
+    if (e.type === 'drone') {
+      // 悬浮警戒球：缓慢贴向玩家高度，在中距离点射。
+      e.bobT = (e.bobT || 0) + dt;
+      const targetY = player.y - 200 + Math.sin(e.bobT * 1.6) * 24;
+      e.y = lerp(e.y, targetY, Math.min(1, dt * 1.6));
+      if (Math.abs(dx) > 140) e.x += sign(dx) * 70 * dt;
+      e.cd -= dt;
+      if (e.tele > 0) {
+        e.tele -= dt;
+        if (e.tele <= 0) droneShot(e);
+      } else if (e.cd <= 0 && dist < 780 && los(e.x, e.y - e.h / 2, player.x, player.y - player.h / 2)) {
+        e.tele = 0.45;
+        e.cd = 2.2;
+        sfx('enemyWarn');
+      }
+      if (overlapBox(box, pbox())) hurtPlayer(1);
+    }
+
     if (e.type === 'turret') {
       // 精英哨戒炮：预警结束后打一轮三连发。
       if (e.burstLeft > 0) {
@@ -1719,6 +1819,18 @@
       vx: dir * 520, vy: 0, r: 6, life: 3, friendly: false, damage: 1, grav: 0, color: '#ff7a5c',
     });
     burst(e.x + dir * 26, e.y - e.h * 0.62, '#ff7a5c', 4, 80);
+  }
+
+  function droneShot(e) {
+    const tx = player.x;
+    const ty = player.y - player.h * 0.5;
+    const d = Math.max(1, Math.hypot(tx - e.x, ty - e.y));
+    bullets.push({
+      x: e.x, y: e.y,
+      vx: ((tx - e.x) / d) * 420, vy: ((ty - e.y) / d) * 420,
+      r: 7, life: 3.2, friendly: false, damage: 1, grav: 0, color: '#a9eee3',
+    });
+    burst(e.x, e.y, '#a9eee3', 5, 90);
   }
 
   function hurtPlayer(n) {
@@ -1947,13 +2059,30 @@
 
     updateHints();
 
-    // Boss 战场触发
-    if (!bossArena.active && p.x > currentLevel().arena.left - 20) {
+    // Boss 战场触发（没有配 Boss 的关卡跳过）
+    const lvNow = currentLevel();
+    if (lvNow.bossKind && !bossArena.active && p.x > lvNow.arena.left - 20) {
       bossArena.active = true;
       bossArena.cleared = false;
       spawnBoss();
       shake = Math.max(shake, 11);
-      showToast('警告：' + currentLevel().bossName);
+      showToast('警告：' + lvNow.bossName);
+    }
+
+    // 无 Boss 的探索段：抵达出口即完成本关。
+    if (lvNow.exitX && winTimer <= 0 && p.x > lvNow.exitX) {
+      winTimer = 1.2;
+      showToast('收容区出口已开启 · 区域清理完成');
+      sfx('checkpoint');
+    }
+
+    // 激光栅栏：开启时触碰到就扣血。
+    for (const l of (lvNow.lasers || [])) {
+      if (laserPhase(l) !== 'on') continue;
+      if (overlapBox({ x: l.x - 4, y: l.y1, w: 8, h: l.y2 - l.y1 }, pbox())) {
+        hurtPlayer(1);
+        break;
+      }
     }
 
     if (winTimer > 0) {
@@ -2261,6 +2390,31 @@
         ctx.fillRect(p.x, p.y + pj, 6, p.h);
         ctx.fillRect(p.x + p.w - 6, p.y + pj, 6, p.h);
       }
+    }
+
+    // 激光栅栏：关闭时完全不可见，预警虚线闪烁，开启时是高亮光幕。
+    for (const l of (currentLevel().lasers || [])) {
+      const st = laserPhase(l);
+      if (st === 'off') continue;
+      ctx.save();
+      if (st === 'on') {
+        ctx.globalAlpha = 0.85;
+        ctx.strokeStyle = '#ff7a5c';
+        ctx.lineWidth = 6;
+        ctx.shadowColor = '#ff7a5c';
+        ctx.shadowBlur = 16;
+      } else {
+        ctx.globalAlpha = 0.45 + Math.sin(elapsed * 20) * 0.2;
+        ctx.strokeStyle = '#ffb15c';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([10, 8]);
+      }
+      ctx.beginPath();
+      ctx.moveTo(l.x, l.y1);
+      ctx.lineTo(l.x, l.y2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
     }
 
     // 水位段：涨潮时平面上升，没过脚面就会减速掉血。
@@ -2695,6 +2849,31 @@
       ctx.moveTo(x - 18, y - 44);
       ctx.lineTo(x - 26, y - 54);
       ctx.stroke();
+    }
+
+    if (e.type === 'drone') {
+      const hover = Math.sin(elapsed * 5 + e.x) * 3;
+      ctx.fillStyle = 'rgba(87,208,195,.18)';
+      ctx.beginPath();
+      ctx.arc(x, y - 26 + hover, 30, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = e.flash > 0 ? '#fff6dc' : '#9fb6ae';
+      ctx.beginPath();
+      ctx.arc(x, y - 26 + hover, 17, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#57d0c3';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(169,238,227,.7)';
+      ctx.beginPath();
+      ctx.ellipse(x, y - 26 + hover, 26, 8, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      if (e.tele > 0) {
+        ctx.strokeStyle = 'rgba(255,122,92,.8)';
+        ctx.beginPath();
+        ctx.arc(x, y - 26 + hover, 22, 0, Math.PI * 2);
+        ctx.stroke();
+      }
     }
 
     if (e.type === 'spitter') {
@@ -3273,10 +3452,10 @@
       ctx.fillText('深绿回声', W / 2, 250);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.9', W / 2, 292);
+      ctx.fillText('灰盒可玩原型 v0.10', W / 2, 292);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
-      ctx.fillText('两关段落：跑图、检查点、改件三选一、两阶段 Boss', W / 2, 348);
+      ctx.fillText('三关段落：跑图、检查点、改件三选一、两阶段 Boss', W / 2, 348);
       if (hasSaveRecord()) {
         ctx.fillStyle = '#a9eee3';
         ctx.font = '600 14px "PingFang SC", sans-serif';
@@ -3349,7 +3528,8 @@
       ctx.fillText(last ? '战役段落完成' : '关卡完成', W / 2, 260);
       ctx.fillStyle = '#e9e5d9';
       ctx.font = '18px "PingFang SC", sans-serif';
-      ctx.fillText(currentLevel().name + ' · ' + currentLevel().bossName + ' 已沉默', W / 2, 306);
+      ctx.fillText(currentLevel().name + ' · '
+        + (currentLevel().bossKind ? currentLevel().bossName + ' 已沉默' : '区域清理完成'), W / 2, 306);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('用时 ' + Math.floor(elapsed / 60) + ' 分 ' + Math.floor(elapsed % 60) + ' 秒　倒地 ' + deaths + ' 次', W / 2, 352);
@@ -3700,7 +3880,7 @@
     openPause, movePause, activatePause, openSettings, moveSettings, adjustSetting, activateSettings,
     settingsValue, volumeGain, shakeOffset, layoutTouch,
     saveGame, loadSave, saveSummary, hasSaveRecord, cycleDifficulty, isHardcore,
-    loadLevel, advanceLevel, waterYAt, inWater,
+    loadLevel, advanceLevel, waterYAt, inWater, laserPhase,
     padSnapshot, pollGamepad, burst, validateLevel,
     drawWorld, drawHUD, drawOverlay,
     get state() { return state; },

@@ -175,7 +175,7 @@ test('铁啮半血进入二阶段并取消突进', () => {
   assert.ok(api.toastText.includes('钻头过热'), api.toastText);
 });
 
-test('击杀铁啮进入结算，最后一关结束后回标题', () => {
+test('击杀铁啮进入结算，通关后推进到第三关', () => {
   const api = loadGame();
   const boss = setupIronchew(api, { hp: 2 });
 
@@ -192,6 +192,8 @@ test('击杀铁啮进入结算，最后一关结束后回标题', () => {
   settle(api, 2.1);
   assert.equal(api.state, 'win');
 
-  assert.equal(api.advanceLevel(), false, '已是最后一关');
-  assert.equal(api.state, 'title');
+  assert.equal(api.advanceLevel(), true);
+  assert.equal(api.levelIndex, 2);
+  assert.equal(api.level.id, 'level-3');
+  assert.equal(api.state, 'play');
 });
