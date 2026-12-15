@@ -64,6 +64,7 @@ test('新增的动作、菜单与敌人音效都能发声', () => {
   const added = [
     'jump', 'roll', 'land', 'switchWeapon', 'empty',
     'enemyWarn', 'enemyDeath', 'phase', 'menuMove', 'menuConfirm',
+    'warnDrill', 'warnRock', 'drill', 'rockFall',
   ];
   for (const name of added) {
     assert.ok(api.sfxNames.includes(name), name + ' 应加入音效表');

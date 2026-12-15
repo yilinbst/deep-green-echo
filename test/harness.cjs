@@ -100,13 +100,13 @@ function settle(api, seconds) {
 }
 
 // 把玩家放进 Boss 战场，清掉杂兵与拾取物，方便单独测 Boss。
-function setupBoss(api, { phase = 1, hp = 100 } = {}) {
+function setupBoss(api, { phase = 1, hp = null } = {}) {
   api.resetGame();
   for (const e of api.enemies) e.dead = true;
   for (const p of api.pickups) p.taken = true;
   api.bossArena.active = true;
   api.bossArena.cleared = false;
-  api.player.x = 3460;
+  api.player.x = api.bossArena.left;
   api.player.y = 650;
   api.player.vx = 0;
   api.player.vy = 0;
@@ -114,7 +114,7 @@ function setupBoss(api, { phase = 1, hp = 100 } = {}) {
   api.spawnBoss();
   const boss = api.boss;
   boss.phase = phase;
-  boss.hp = hp;
+  boss.hp = hp === null ? boss.maxHp : hp;
   boss.intro = 0;
   boss.stagger = 0;
   boss.action = 'idle';
