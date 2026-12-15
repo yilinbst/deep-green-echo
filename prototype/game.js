@@ -1,4 +1,6 @@
-/* 深绿回声 · 灰盒原型 v0.25
+/* 深绿回声 · 灰盒原型 v0.26
+ * v0.26：Boss 拆件试点——回响救援机换成「躯干 + 左右手臂」两张图，手臂按肩座挂载、出招外张、硬直下垂；
+ *        胸口圆孔对齐核心判定，探照灯/核心光晕/过热环/横扫预警仍由代码绘制；其余五个 Boss 仍走原程序化分支。
  * v0.25：敌人立绘——八种敌人各一张同风格位图（合计约 560 KB），运行时抠图按判定盒缩放、随移动摆动，
  *        开火前的瞄准线仍用程序化绘制；地面改为湿石板（裂缝、碎石、湿痕），敌人轻微提亮以贴合白昼场景。
  * v0.24：位图场景层（L3）——六关各一张手绘感背景（共 3.7 MB），按每关标定高度铺满、随镜头低倍率视差，
@@ -6033,6 +6035,127 @@
     }
   }
 
+  // ---------- Boss 拆件立绘 ----------
+  // 第一个试点：回响救援机 = 躯干 + 左右手臂两张图，挂到原有状态机上；
+  // 核心、探照灯、过热环与横扫预警仍由代码画，保证弱点与出招提示不被美术盖掉。
+  const BOSS_ART = {
+    resonatorBody: 'assets/boss-resonator-body.jpg',
+    resonatorArm: 'assets/boss-resonator-arm.jpg',
+  };
+  const bossArt = {};
+
+  function loadBossArt() {
+    if (typeof Image !== 'function' || typeof document === 'undefined') return;
+    Object.keys(BOSS_ART).forEach(key => {
+      const img = new Image();
+      img.onload = () => {
+        const keyed = keyOutImage(img);
+        if (keyed) bossArt[key] = keyed;
+      };
+      img.src = BOSS_ART[key];
+    });
+  }
+
+  function drawResonatorArt(e) {
+    const phase2 = e.phase === 2;
+    const x = e.x;
+    const y = e.y;
+    const body = bossArt.resonatorBody;
+    const arm = bossArt.resonatorArm;
+    ctx.save();
+    ctx.translate(x, y);
+    groundShadow(0, 6, 80, 0.34);
+
+    // 底座：保留接地关系，装甲躯干坐进底座里
+    ctx.fillStyle = vgrad(-46, 0, '#6f7b72', '#333f38');
+    rr(-95, -46, 190, 46, 8);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(14,20,17,.55)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(226,238,230,.28)';
+    ctx.fillRect(-88, -45, 176, 2);
+
+    // 手臂：挂在肩座下方，出招时向外张开，硬直时下垂
+    if (arm) {
+      const ah = 112;
+      const aw = ah * (arm.width / arm.height);
+      const flare = e.action === 'attack' ? 0.3 : 0;
+      const droop = e.stagger > 0 ? 0.12 : 0;
+      [-1, 1].forEach(side => {
+        ctx.save();
+        ctx.translate(side * 92, -160);
+        ctx.rotate(side * (flare + droop) + Math.sin(elapsed * 1.4 + side) * 0.015);
+        ctx.drawImage(arm, -aw / 2, 0, aw, ah);
+        ctx.restore();
+      });
+    }
+
+    // 躯干（含头部与肩座）：胸口圆孔对准核心判定 -132，底沿坐在底座上
+    if (body) {
+      const bh = 210;
+      const bw = bh * (body.width / body.height);
+      ctx.save();
+      if (e.flash > 0) {
+        try { ctx.filter = 'brightness(1.6)'; } catch (err3) { /* 忽略 */ }
+      }
+      ctx.drawImage(body, -bw / 2, -255, bw, bh);
+      ctx.restore();
+    }
+
+    // 感染核心：弱点、二阶段换色
+    const pulse = 1 + Math.sin(elapsed * 4) * 0.08;
+    const coreGlow = ctx.createRadialGradient(0, -132, 4, 0, -132, 54);
+    coreGlow.addColorStop(0, phase2 ? 'rgba(87,208,195,.5)' : 'rgba(232,132,60,.42)');
+    coreGlow.addColorStop(1, 'rgba(87,208,195,0)');
+    ctx.fillStyle = coreGlow;
+    ctx.fillRect(-60, -192, 120, 120);
+    ctx.fillStyle = phase2 ? '#57d0c3' : '#d9b25a';
+    ctx.beginPath();
+    ctx.arc(0, -132, (phase2 ? 20 : 17) * pulse, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = phase2 ? '#d8fff7' : '#ffe0a8';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // 头部探照灯：图里是红灯，补一层光晕让它真的在发亮
+    glowBall(0, -233, 7, '#ff7a5c', 0.5);
+
+    // 核心过热：可反击窗口
+    if (e.vulnerable > 0) {
+      ctx.strokeStyle = 'rgba(255,255,255,.85)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, -132, (phase2 ? 46 : 40) + Math.sin(elapsed * 12) * 4, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#fff0b8';
+      ctx.font = '600 12px "PingFang SC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('核心过热', 0, -184);
+    }
+    ctx.restore();
+
+    // 横扫预警：仍用代码画，位置和判定完全对得上
+    if (e.action === 'tele' && (e.attack === 'low' || e.attack === 'high')) {
+      const beamY = e.attack === 'low' ? 620 : 575;
+      const warnColor = e.attack === 'low' ? '#ff7a5c' : '#ffb15c';
+      ctx.globalAlpha = 0.45 + Math.sin(elapsed * 18) * 0.25;
+      ctx.strokeStyle = warnColor;
+      ctx.lineWidth = 3;
+      ctx.setLineDash([14, 9]);
+      ctx.beginPath();
+      ctx.moveTo(x - 620, beamY);
+      ctx.lineTo(x + 40, beamY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#ffd9c0';
+      ctx.font = '600 14px "PingFang SC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(e.attack === 'low' ? '跳跃' : '卧倒', x - 290, beamY - 14);
+    }
+  }
+
   function drawEnemy(e) {
     // 有立绘就用立绘 + 程序化预警，缺图则走原来的矢量分支
     if (drawEnemyBitmap(e)) {
@@ -6445,7 +6568,9 @@
       }
     }
 
-    if (e.type === 'boss' && e.bossKind === 'ironchew') {
+    if (e.type === 'boss' && e.bossKind === 'resonator' && bossArt.resonatorBody) {
+      drawResonatorArt(e);
+    } else if (e.type === 'boss' && e.bossKind === 'ironchew') {
       drawIronchew(e);
     } else if (e.type === 'boss' && e.bossKind === 'multiarm') {
       drawMultiarm(e);
@@ -7380,7 +7505,7 @@
       ctx.fillRect(W / 2 - lineW / 2, 208, lineW, 2);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.25', W / 2, 238);
+      ctx.fillText('灰盒可玩原型 v0.26', W / 2, 238);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('三年前，一支救援队在禁区失联；白塔封锁了整片区域。', W / 2, 288);
@@ -8170,6 +8295,7 @@
     get heroArt() { return heroArt; },
     get sceneArt() { return sceneArt; },
     get enemyArt() { return enemyArt; },
+    get bossArt() { return bossArt; },
     get backdrops() { return BACKDROPS; },
     get heroArtOn() { return heroArtOn; },
     set heroArtOn(v) { heroArtOn = !!v; },
@@ -8182,6 +8308,7 @@
   loadHeroArt();
   loadSceneArt();
   loadEnemyArt();
+  loadBossArt();
   resetGame();
   state = 'title';
   requestAnimationFrame(frame);
