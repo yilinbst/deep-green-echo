@@ -1,4 +1,6 @@
-/* 深绿回声 · 灰盒原型 v0.30
+/* 深绿回声 · 灰盒原型 v0.31
+ * v0.31：Boss 拆件收官「回声领队」——整身立绘替换矢量人形，胸口核心按图挪到 y-180；
+ *        三阶段不再换色板，改为降饱和 + 叠橙色裂纹与光晕，冲锋/横扫/尖刺预警保持不动。
  * v0.30：Boss 拆件第五台「环形孵化心」——俯视外环换成整张环图（六节壳、骨刺、菌斑一次画完），
  *        中央孔正好让位给程序化核心，环随呼吸缓慢自转；核心判定、环形弹幕与投放增援不变。
  * v0.29：Boss 拆件第四台「门神」——左右护卫机换成位图机体，护盾单独成件：合上时整块盖住机体并压暗，
@@ -1613,8 +1615,8 @@
   }
 
   function bossCoreY(e) {
-    // 铁啮的弱点跟着立绘挪到车体中段，多臂的核心对准立绘胸口孔，避免光晕浮在体外
-    return e.y - (e.bossKind === 'ironchew' ? 72 : e.bossKind === 'multiarm' ? 91 : 130);
+    // 铁啮的弱点跟着立绘挪到车体中段，多臂的核心对准立绘胸口孔，领队对准胸口核心，避免光晕浮在体外
+    return e.y - (e.bossKind === 'ironchew' ? 72 : e.bossKind === 'multiarm' ? 91 : e.bossKind === 'echoLeader' ? 180 : 130);
   }
 
   // 多臂实验体的两条手臂各有独立判定盒，站在机体的左右前方。
@@ -5614,6 +5616,49 @@
     }
   }
 
+  // 回声领队：整身立绘，三阶段叠裂纹与橙光；核心、预警仍由代码画。
+  function drawEchoBodyArt(e) {
+    const img = bossArt.echoBody;
+    if (!img) return;
+    const p3 = e.phase === 3;
+    const bh = 250;
+    const bw = bh * (img.width / img.height);
+    groundShadow(e.x, e.y + 4, 66, 0.34);
+    ctx.save();
+    ctx.translate(e.x, e.y + 2);
+    if (e.flash > 0) {
+      try { ctx.filter = 'brightness(1.6)'; } catch (err14) { /* 忽略 */ }
+    } else if (p3) {
+      try { ctx.filter = 'saturate(.72) brightness(1.04)'; } catch (err15) { /* 忽略 */ }
+    }
+    ctx.drawImage(img, -bw / 2, -bh, bw, bh);
+    ctx.restore();
+    // 面罩与天线补光：图里是静态发光体
+    glowBall(e.x, e.y - 220, 6, p3 ? '#ff9a6a' : '#a9eee3', 0.32);
+    // 三阶段：胸口裂纹 + 橙色渗出，提示外壳已经裂开
+    if (p3) {
+      const a = 0.45 + Math.sin(elapsed * 5) * 0.2;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255,154,106,' + a.toFixed(2) + ')';
+      ctx.lineWidth = 2.5;
+      const cracks = [
+        [-10, -180, -44, -198, -58, -186],
+        [-8, -178, -30, -154, -52, -142],
+        [12, -180, 40, -196, 58, -182],
+        [10, -176, 34, -152, 48, -136],
+        [-2, -200, 4, -222, -6, -238],
+      ];
+      for (const c of cracks) {
+        ctx.beginPath();
+        ctx.moveTo(e.x + c[0], e.y + c[1]);
+        ctx.lineTo(e.x + c[2], e.y + c[3]);
+        ctx.quadraticCurveTo(e.x + c[4], e.y + c[3], e.x + c[4], e.y + c[5]);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
   // 环形孵化心：外环硬壳 + 中心发光核心，俯视关里是唯一的圆形 Boss。
   function drawHatchery(e) {
     const cx = e.x;
@@ -5731,6 +5776,9 @@
     const bodyFill = e.flash > 0 ? '#fff6dc' : p3 ? '#8a7f74' : '#7d8a82';
     const glow = p3 ? '#ff9a6a' : '#a9eee3';
 
+    if (bossArt.echoBody) {
+      drawEchoBodyArt(e);
+    } else {
     // 腿与披风
     groundShadow(x, y + 4, 56, 0.34);
     ctx.fillStyle = vgrad(y - 96, y, '#54605a', '#28322e');
@@ -5815,6 +5863,7 @@
     ctx.beginPath();
     ctx.arc(x + 45, y - 298, 5, 0, Math.PI * 2);
     ctx.fill();
+    }
 
     // 核心
     const coreY = bossCoreY(e);
@@ -5824,9 +5873,11 @@
     glowGrad.addColorStop(1, 'rgba(169,238,227,0)');
     ctx.fillStyle = glowGrad;
     ctx.fillRect(x - 60, coreY - 60, 120, 120);
-    ctx.fillStyle = glow;
+    ctx.fillStyle = bossArt.echoBody
+      ? (p3 ? 'rgba(255,154,106,.85)' : 'rgba(169,238,227,.8)')
+      : glow;
     ctx.beginPath();
-    ctx.arc(x, coreY, (p3 ? 22 : 17) * pulse, 0, Math.PI * 2);
+    ctx.arc(x, coreY, (bossArt.echoBody ? 10 : p3 ? 22 : 17) * pulse, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = '#eafff7';
     ctx.lineWidth = 2;
@@ -6259,6 +6310,7 @@
     gatekeeperPod: 'assets/boss-gatekeeper-pod.jpg',
     gatekeeperShield: 'assets/boss-gatekeeper-shield.jpg',
     hatcheryRing: 'assets/boss-hatchery-ring.jpg',
+    echoBody: 'assets/boss-echo-body.jpg',
   };
   const bossArt = {};
 
@@ -7723,7 +7775,7 @@
       ctx.fillRect(W / 2 - lineW / 2, 208, lineW, 2);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.30', W / 2, 238);
+      ctx.fillText('灰盒可玩原型 v0.31', W / 2, 238);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('三年前，一支救援队在禁区失联；白塔封锁了整片区域。', W / 2, 288);
