@@ -66,7 +66,7 @@ test('通关后进入下一关，最后一关回标题', () => {
     });
     api.updateBullets(STEP);
     settle(api, 2.0);
-    assert.equal(api.state, 'win', '第 ' + (i + 1) + ' 关应结算');
+    assert.equal(api.state, i === last ? 'ending' : 'win', '第 ' + (i + 1) + ' 关应结算');
 
     if (i === last) {
       assert.equal(api.advanceLevel(), false);

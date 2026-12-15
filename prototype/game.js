@@ -1,4 +1,7 @@
-/* 深绿回声 · 灰盒原型 v0.14
+/* 深绿回声 · 灰盒原型 v0.15
+ * v0.15：第六关「最后的救援」与结局——信号塔 / 生态核心 / 坍塌通道，复用全部既有机制；
+ *        最终 Boss「回声领队」三阶段（66% / 33% 血线）冲锋、横扫、齐射、地面尖刺；
+ *        击破后进入结局页「循环已关闭」，点击或 Enter 回标题。
  * v0.14：第五关「下沉穹顶」——唯一俯视关：两轴镜头、八方向移动、取消跳跃与姿态，
  *        环形通道 + 掩体；Boss「环形孵化心」用环形弹幕与增援压缩走位，只有正中核心吃满伤害。
  * v0.13：第四关「白塔中枢」——办公楼与机房，扫描警报光幕、持盾安保（正面免疫大半伤害）、
@@ -421,9 +424,74 @@
     arena: { cameraX: 920, left: 1780, right: 2140, top: 240, bottom: 1360, cx: 1950, cy: 800 },
   };
 
+  // 第六关：信号塔与生态核心，复用全部既有机制；Boss「回声领队」三阶段最终战。
+  const LEVEL_6 = {
+    id: 'level-6',
+    name: '第六关 · 最后的救援',
+    width: 5200,
+    hint: '向右推进 · 关闭循环',
+    bossKind: 'echoLeader',
+    bossName: '回声领队',
+    spawn: { x: 160, y: GROUND_Y },
+    blocks: [
+      { x: 0, y: GROUND_Y, w: 5200, h: 70 },                    // 地面
+      { x: 700, y: 500, w: 220, h: 150 },                       // 坍塌通道
+      { x: 1100, y: 440, w: 260, h: 60 },                       // 顶板
+      { x: 1700, y: 560, w: 160, h: 90 },
+      { x: 2250, y: 470, w: 240, h: 180 },                      // 信号塔基座
+      { x: 2900, y: 580, w: 180, h: 70 },
+      { x: 3400, y: 450, w: 200, h: 200 },                      // 核心舱
+      { x: 4100, y: 540, w: 200, h: 110 },
+    ],
+    platforms: [
+      { x: 300, y: 540, w: 200, h: 18 },
+      { x: 980, y: 520, w: 160, h: 18 },
+      { x: 1450, y: 470, w: 200, h: 18, move: { axis: 'x', range: 100, speed: 55, phase: 0 } },
+      { x: 2000, y: 520, w: 180, h: 18 },
+      { x: 2600, y: 430, w: 200, h: 18, move: { axis: 'y', range: 70, speed: 45, phase: 0.3 } },
+      { x: 3150, y: 500, w: 180, h: 18 },
+      { x: 3700, y: 520, w: 200, h: 18, move: { axis: 'x', range: 120, speed: 60, phase: 0.6 } },
+      { x: 4400, y: 480, w: 180, h: 18 },
+    ],
+    enemies: [
+      { type: 'walker', x: 600, y: GROUND_Y, w: 70, h: 50, hp: 3, maxHp: 3 },
+      { type: 'spitter', x: 760, y: 500, w: 64, h: 76, hp: 4, maxHp: 4, cd: 1.4, tele: 0 },
+      { type: 'shieldTrooper', x: 1200, y: GROUND_Y, w: 66, h: 58, hp: 6, maxHp: 6 },
+      { type: 'drone', x: 1350, y: 430, w: 56, h: 56, hp: 3, maxHp: 3, cd: 1.8, tele: 0 },
+      { type: 'sniperDrone', x: 1650, y: 360, w: 58, h: 58, hp: 3, maxHp: 3, cd: 2.4, tele: 0 },
+      { type: 'linkCell', x: 1900, y: GROUND_Y, w: 76, h: 56, hp: 7, maxHp: 7 },
+      { type: 'researcher', x: 2320, y: 470, w: 62, h: 88, hp: 5, maxHp: 5, cd: 1.2, tele: 0 },
+      { type: 'turret', x: 2750, y: GROUND_Y, w: 54, h: 64, hp: 4, maxHp: 4, cd: 1.2, tele: 0, burstLeft: 0, burstCd: 0 },
+      { type: 'turret', elite: true, x: 3250, y: GROUND_Y, w: 54, h: 64, hp: 8, maxHp: 8, cd: 1.0, tele: 0, burstLeft: 0, burstCd: 0 },
+      { type: 'shieldTrooper', x: 3520, y: GROUND_Y, w: 66, h: 58, hp: 6, maxHp: 6 },
+      { type: 'sniperDrone', x: 3900, y: 340, w: 58, h: 58, hp: 3, maxHp: 3, cd: 2.2, tele: 0 },
+      { type: 'walker', x: 4150, y: GROUND_Y, w: 70, h: 50, hp: 3, maxHp: 3 },
+    ],
+    pickups: [
+      { x: 1350, y: GROUND_Y, type: 'ammo' },
+      { x: 2100, y: GROUND_Y, type: 'health' },
+      { x: 3050, y: GROUND_Y, type: 'cache' },
+      { x: 4300, y: GROUND_Y, type: 'health' },
+    ],
+    checkpoints: [
+      { x: 2150 },
+      { x: 4320 },
+    ],
+    spores: [
+      { x: 2050, y: GROUND_Y, hp: 3 },
+      { x: 4000, y: GROUND_Y, hp: 3 },
+    ],
+    lasers: [
+      { x: 1550, y1: 430, y2: GROUND_Y, period: 3.0, onTime: 1.1, phase: 0.15 },
+      { x: 3850, y1: 430, y2: GROUND_Y, period: 3.2, onTime: 1.2, phase: 0.55 },
+    ],
+    arena: { cameraX: 3920, left: 4200, right: 5140 },
+  };
+
   LEVELS.push(LEVEL_3);
   LEVELS.push(LEVEL_4);
   LEVELS.push(LEVEL_5);
+  LEVELS.push(LEVEL_6);
   let levelIndex = 0;
 
   function currentLevel() {
@@ -1173,6 +1241,12 @@
         x: bossArena.cx, y: bossArena.cy + 120, w: 240, h: 240,
         hp: 120, maxHp: 120, actionT: 1.6,
       });
+    } else if (kind === 'echoLeader') {
+      // 回声领队：三段血线三套招式，最终战。
+      boss = Object.assign(base, {
+        w: 180, h: 240, hp: 160, maxHp: 160, actionT: 1.6,
+        chargeDir: -1, charging: 0,
+      });
     } else {
       boss = Object.assign(base, {
         w: 170, h: 230, hp: 100, maxHp: 100, actionT: 1.4,
@@ -1222,6 +1296,10 @@
     }
     if (e.bossKind === 'hatchery') {
       startHatcheryAttack(e);
+      return;
+    }
+    if (e.bossKind === 'echoLeader') {
+      startEchoLeaderAttack(e);
       return;
     }
     const patterns = e.phase === 1
@@ -1366,7 +1444,7 @@
 
     e.vulnerable = Math.max(0, e.vulnerable - dt);
 
-    if (e.phase === 1 && e.hp <= e.maxHp * 0.5) {
+    if (e.phase === 1 && e.hp <= e.maxHp * 0.5 && e.bossKind !== 'echoLeader') {
       e.phase = 2;
       e.stagger = 1.5;
       e.vulnerable = 1.5;
@@ -1396,6 +1474,11 @@
 
     if (e.bossKind === 'hatchery') {
       hatcheryUpdate(e, dt);
+      return;
+    }
+
+    if (e.bossKind === 'echoLeader') {
+      echoLeaderUpdate(e, dt);
       return;
     }
 
@@ -1752,6 +1835,133 @@
       } else {
         e.action = 'idle';
         e.actionT = e.phase === 2 ? 0.6 : 0.85;
+      }
+      return;
+    }
+
+    e.actionT -= dt;
+    if (e.actionT <= 0) startBossAttack(e);
+  }
+
+  // ---------- 第六关 Boss：回声领队（三阶段） ----------
+  function echoLeaderPhaseUp(e, next) {
+    e.phase = next;
+    e.stagger = next === 3 ? 1.8 : 1.4;
+    e.vulnerable = 1.6;
+    e.action = 'idle';
+    e.actionT = 0.8;
+    e.charging = 0;
+    showToast(next === 3 ? '第三阶段 · 领队的旧装备全部上线' : '第二阶段 · 救援装备启动');
+    sfx('phase');
+    burst(e.x, bossCoreY(e), next === 3 ? '#ff9a6a' : '#a9eee3', 30, 300);
+    shake = Math.max(shake, 10);
+  }
+
+  function startEchoLeaderAttack(e) {
+    const patterns = e.phase === 1
+      ? ['dash', 'sweep']
+      : e.phase === 2
+        ? ['dash', 'volley', 'sweep']
+        : ['dash', 'volley', 'sweep', 'spike'];
+    e.attack = patterns[e.patternIndex % patterns.length];
+    e.patternIndex += 1;
+
+    e.action = 'tele';
+    const quick = e.phase === 3 ? 0.55 : e.phase === 2 ? 0.7 : 0.9;
+    e.actionT = quick;
+
+    if (e.attack === 'dash') {
+      e.chargeDir = sign(player.x - e.x) || -1;
+      sfx('warnDrill');
+    } else if (e.attack === 'volley') {
+      sfx('enemyWarn');
+    } else if (e.attack === 'sweep') {
+      sfx('warnLow');
+    } else {
+      e.spikeXs = [player.x - 170, player.x, player.x + 170].map(x => clamp(x, bossArena.left + 60, bossArena.right - 60));
+      sfx('warnHigh');
+    }
+  }
+
+  function echoLeaderVolley(e) {
+    const aimY = bossCoreY(e);
+    const base = Math.atan2((player.y - player.h * 0.5) - aimY, player.x - e.x);
+    const count = e.phase === 3 ? 6 : 4;
+    for (let i = 0; i < count; i += 1) {
+      const a = base + (i - (count - 1) / 2) * 0.12;
+      bullets.push({
+        x: e.x + Math.cos(a) * 60, y: aimY + Math.sin(a) * 60,
+        vx: Math.cos(a) * 700, vy: Math.sin(a) * 700,
+        r: 5, life: 2.4, friendly: false, damage: 1, grav: 0, color: '#a9eee3',
+      });
+    }
+    burst(e.x, aimY, '#a9eee3', 8, 140);
+  }
+
+  function endEchoLeaderCharge(e, reason) {
+    e.charging = 0;
+    e.action = 'recover';
+    e.actionT = 0.5;
+    e.vulnerable = 1.4;
+    shake = Math.max(shake, 9);
+    if (reason === 'wall') showToast('领队撞上坍塌结构 · 反击窗口');
+  }
+
+  function echoLeaderUpdate(e, dt) {
+    if (e.phase === 1 && e.hp <= e.maxHp * 0.66) echoLeaderPhaseUp(e, 2);
+    else if (e.phase === 2 && e.hp <= e.maxHp * 0.33) echoLeaderPhaseUp(e, 3);
+
+    if (e.charging > 0) {
+      e.charging -= dt;
+      e.x += e.chargeDir * (e.phase === 3 ? 780 : e.phase === 2 ? 680 : 580) * dt;
+      const minX = bossArena.left + 120;
+      const maxX = bossArena.right - 120;
+      if (e.x <= minX || e.x >= maxX) {
+        e.x = clamp(e.x, minX, maxX);
+        endEchoLeaderCharge(e, 'wall');
+        return;
+      }
+      if (overlapBox(ebox(e), pbox())) {
+        hurtPlayer(2);
+        endEchoLeaderCharge(e, 'hit');
+        return;
+      }
+      if (e.charging <= 0) endEchoLeaderCharge(e, 'timeout');
+      return;
+    }
+
+    if (overlapBox(ebox(e), pbox())) hurtPlayer(1);
+
+    if (e.action === 'tele' || e.action === 'recover') {
+      e.actionT -= dt;
+      if (e.actionT > 0) return;
+      if (e.action === 'tele') {
+        if (e.attack === 'dash') {
+          e.charging = e.phase === 3 ? 0.75 : 0.9;
+          sfx('drill');
+        } else if (e.attack === 'volley') {
+          echoLeaderVolley(e);
+        } else if (e.attack === 'sweep') {
+          // 低位横扫：跳起来躲。
+          hazards.push({
+            kind: 'armSweep', x1: e.x - 540, x2: e.x + 100,
+            y: 616, life: 0.3, max: 0.3, damage: 2,
+          });
+          burst(e.x - 140, 616, '#a9eee3', 14, 200);
+          shake = Math.max(shake, 8);
+        } else {
+          for (const x of e.spikeXs) {
+            hazards.push({ kind: 'scanColumn', x, y1: 300, y2: GROUND_Y, life: 0.34, max: 0.34, damage: 1 });
+            burst(x, GROUND_Y - 20, '#9ad8ff', 12, 180);
+          }
+          shake = Math.max(shake, 8);
+        }
+        e.action = 'recover';
+        e.actionT = e.phase === 3 ? 0.4 : 0.6;
+        e.vulnerable = 1.4;
+      } else {
+        e.action = 'idle';
+        e.actionT = e.phase === 3 ? 0.5 : 0.8;
       }
       return;
     }
@@ -2889,7 +3099,7 @@
     if (winTimer > 0) {
       winTimer -= dt;
       if (winTimer <= 0) {
-        state = 'win';
+        state = levelIndex >= LEVELS.length - 1 ? 'ending' : 'win';
         recordWin();
       }
     }
@@ -3092,7 +3302,7 @@
     if (winTimer > 0) {
       winTimer -= dt;
       if (winTimer <= 0) {
-        state = 'win';
+        state = levelIndex >= LEVELS.length - 1 ? 'ending' : 'win';
         recordWin();
       }
     }
@@ -4283,6 +4493,115 @@
     ctx.fillText('核心', cx, cy + 4);
   }
 
+  // 回声领队：人形轮廓 + 旧式救援装备，第三阶段外壳裂开露出生态核心。
+  function drawEchoLeader(e) {
+    const x = e.x;
+    const y = e.y;
+    const p3 = e.phase === 3;
+    const bodyFill = e.flash > 0 ? '#fff6dc' : p3 ? '#8a7f74' : '#7d8a82';
+    const glow = p3 ? '#ff9a6a' : '#a9eee3';
+
+    // 腿与披风
+    ctx.fillStyle = '#3f4a44';
+    rr(x - 54, y - 96, 34, 96, 8);
+    ctx.fill();
+    rr(x + 20, y - 96, 34, 96, 8);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(169,238,227,.18)';
+    ctx.beginPath();
+    ctx.moveTo(x - 70, y - 226);
+    ctx.lineTo(x + 66, y - 226);
+    ctx.lineTo(x + 44, y - 90);
+    ctx.lineTo(x - 52, y - 90);
+    ctx.closePath();
+    ctx.fill();
+
+    // 躯干
+    ctx.fillStyle = bodyFill;
+    rr(x - 58, y - 226, 116, 138, 16);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(30,40,36,.55)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    // 旧式救援背带
+    ctx.strokeStyle = '#c96b4f';
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.moveTo(x - 44, y - 210);
+    ctx.lineTo(x + 30, y - 118);
+    ctx.stroke();
+
+    // 头部与通讯天线
+    ctx.fillStyle = '#5b655b';
+    rr(x - 30, y - 262, 60, 40, 10);
+    ctx.fill();
+    ctx.fillStyle = glow;
+    ctx.fillRect(x - 16, y - 248, 32, 7);
+    ctx.strokeStyle = '#9faa9f';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(x + 24, y - 260);
+    ctx.lineTo(x + 44, y - 296);
+    ctx.stroke();
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(x + 45, y - 298, 5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 核心
+    const coreY = bossCoreY(e);
+    const pulse = 1 + Math.sin(elapsed * 5) * 0.1;
+    const glowGrad = ctx.createRadialGradient(x, coreY, 4, x, coreY, 56);
+    glowGrad.addColorStop(0, p3 ? 'rgba(255,154,106,.5)' : 'rgba(169,238,227,.45)');
+    glowGrad.addColorStop(1, 'rgba(169,238,227,0)');
+    ctx.fillStyle = glowGrad;
+    ctx.fillRect(x - 60, coreY - 60, 120, 120);
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(x, coreY, (p3 ? 22 : 17) * pulse, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#eafff7';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // 招式预警
+    ctx.textAlign = 'center';
+    if (e.action === 'tele') {
+      if (e.attack === 'dash') {
+        const startX = e.chargeDir < 0 ? x - 620 : x;
+        ctx.save();
+        ctx.globalAlpha = 0.28 + Math.sin(elapsed * 16) * 0.15;
+        ctx.fillStyle = '#ff9a6a';
+        ctx.fillRect(startX, GROUND_Y - 260, 620, 260);
+        ctx.restore();
+        ctx.fillStyle = '#ffd9c0';
+        ctx.font = '600 13px "PingFang SC", sans-serif';
+        ctx.fillText('冲锋 · 跳过或翻滚', x + e.chargeDir * 300, GROUND_Y - 272);
+      } else if (e.attack === 'sweep') {
+        ctx.save();
+        ctx.globalAlpha = 0.32 + Math.sin(elapsed * 18) * 0.18;
+        ctx.fillStyle = '#a9eee3';
+        ctx.fillRect(x - 540, 616 - 26, 640, 52);
+        ctx.restore();
+        ctx.fillStyle = '#d8fff7';
+        ctx.font = '600 13px "PingFang SC", sans-serif';
+        ctx.fillText('跳跃', x - 260, 616 - 36);
+      } else if (e.attack === 'spike') {
+        for (const sx of (e.spikeXs || [])) {
+          ctx.save();
+          ctx.globalAlpha = 0.3 + Math.sin(elapsed * 18) * 0.16;
+          ctx.fillStyle = '#9ad8ff';
+          ctx.fillRect(sx - 18, 300, 36, GROUND_Y - 300);
+          ctx.restore();
+        }
+        ctx.fillStyle = '#d8f2ff';
+        ctx.font = '600 13px "PingFang SC", sans-serif';
+        ctx.fillText('地面尖刺 · 站错位就扣血', x, y - 300);
+      }
+    }
+  }
+
   // 铁啮：矮宽履带车 + 可旋转钻头，弱点在车体中央的动力核心。
   function drawIronchew(e) {
     const x = e.x;
@@ -4640,6 +4959,8 @@
       drawGatekeeper(e);
     } else if (e.type === 'boss' && e.bossKind === 'hatchery') {
       drawHatchery(e);
+    } else if (e.type === 'boss' && e.bossKind === 'echoLeader') {
+      drawEchoLeader(e);
     } else if (e.type === 'boss') {
       const phase2 = e.phase === 2;
       const bodyFlash = e.flash > 0 ? '#fff6dc' : '#8b958a';
@@ -5165,7 +5486,7 @@
       ctx.fillText('深绿回声', W / 2, 250);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.14', W / 2, 292);
+      ctx.fillText('灰盒可玩原型 v0.15', W / 2, 292);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('三关段落：跑图、检查点、改件三选一、两阶段 Boss', W / 2, 348);
@@ -5228,6 +5549,37 @@
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 17px "PingFang SC", sans-serif';
       ctx.fillText('点击屏幕 / 按 R 重新开始　Esc 回到标题', W / 2, 440);
+      return;
+    }
+
+    if (state === 'ending') {
+      ctx.fillStyle = 'rgba(6,12,10,.92)';
+      ctx.fillRect(0, 0, W, H);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#a9eee3';
+      ctx.font = '700 44px "PingFang SC", sans-serif';
+      ctx.fillText('循环已关闭', W / 2, 176);
+      const lines = [
+        '回声领队的机体在自己发出的信号里停了下来。',
+        '通讯频道里只剩下三年前那句没说完的话：',
+        '「先救人，再完成任务。」',
+        '',
+        '白塔中枢的证据被带出禁区，封锁线第一次向后撤了三百米。',
+        '深绿色的回声还在远处起伏，但这次没有人被留在里面。',
+      ];
+      lines.forEach((line, i) => {
+        ctx.fillStyle = i >= 4 || line === '' ? '#9faa9f' : '#e9e5d9';
+        ctx.font = line === '' ? '15px "PingFang SC", sans-serif' : '19px "PingFang SC", sans-serif';
+        ctx.fillText(line, W / 2, 236 + i * 36);
+      });
+      ctx.fillStyle = 'rgba(159,170,159,.75)';
+      ctx.font = '15px "PingFang SC", sans-serif';
+      ctx.fillText('用时 ' + Math.floor(elapsed / 60) + ' 分 ' + Math.floor(elapsed % 60) + ' 秒　倒地 ' + deaths + ' 次'
+        + '　改件 ' + build.mods.length + ' 件　武器 ' + build.ownedWeapons.length + ' / ' + WEAPON_ORDER.length,
+      W / 2, 470);
+      ctx.fillStyle = '#e8843c';
+      ctx.font = '600 17px "PingFang SC", sans-serif';
+      ctx.fillText('点击屏幕 / 按 Enter 回到标题', W / 2, 560);
       return;
     }
 
@@ -5387,6 +5739,7 @@
       return;
     }
     if (state === 'gameover') { resetGame(); return; }
+    if (state === 'ending') { resetGame(); state = 'title'; return; }
     if (state === 'win') { advanceLevel(); return; }
     if (state === 'dead') { respawn(); return; }
     if (state === 'pause') {
@@ -5507,6 +5860,13 @@
       if (e.code === 'Digit2' || e.code === 'Numpad2') { chooseReward(1); return; }
       if (e.code === 'Digit3' || e.code === 'Numpad3') { chooseReward(2); return; }
       if (e.code === 'KeyT') { rerollReward(); return; }
+      return;
+    }
+    if (state === 'ending') {
+      if (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Escape' || e.code === 'Space') {
+        resetGame();
+        state = 'title';
+      }
       return;
     }
     if (state === 'win') {
