@@ -70,10 +70,17 @@ test('通关后进入下一关，最后一关回标题', () => {
   assert.equal(api.level.id, 'level-3');
   assert.equal(api.state, 'play');
 
-  // 第三关目前是探索段：走到出口即完成。
-  api.player.x = api.level.exitX + 10;
-  api.player.y = 650;
-  settle(api, 1.6);
+  // 第三关同样是 Boss 关：清掉多臂实验体后结算。
+  const thirdBoss = setupBoss(api);
+  assert.equal(thirdBoss.bossKind, 'multiarm');
+  for (const arm of thirdBoss.arms) arm.dead = true;
+  thirdBoss.hp = 1;
+  api.bullets.push({
+    x: thirdBoss.x, y: thirdBoss.y - 128,
+    vx: 0, vy: 0, r: 4, life: 1, friendly: true, damage: 2, grav: 0, color: '#d8fff7',
+  });
+  api.updateBullets(STEP);
+  settle(api, 2.0);
   assert.equal(api.state, 'win');
 
   assert.equal(api.advanceLevel(), false);

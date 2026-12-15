@@ -1,4 +1,6 @@
-/* 深绿回声 · 灰盒原型 v0.10
+/* 深绿回声 · 灰盒原型 v0.11
+ * v0.11：第三关补齐 Boss「多臂实验体」——两条可破坏手臂做护甲，拆完进入破防硬直；
+ *        新增可破坏孢子囊（挡子弹 / 接触扣血），以及改造研究员与链接细胞两种敌人。
  * v0.10：第三关「无声研究所」探索段——固定激光栅栏（周期开关 + 预警）、悬浮警戒球、
  *        出口结算；关卡触发改为按 bossKind 判断，无 Boss 关卡走到出口即完成。
  * v0.9：第二关加入移动平台与升降水位——平台带基准点并携带玩家，水位按周期涨落，
@@ -164,6 +166,11 @@
       if (!(l.onTime > 0 && l.onTime < l.period)) errors.push('激光 ' + i + ' 开启时长非法');
     });
 
+    (level.spores || []).forEach((s, i) => {
+      if (!(s.hp > 0)) errors.push('孢子囊 ' + i + ' 生命值非法');
+      if (!supported(s.x, s.y)) errors.push('孢子囊 ' + i + ' 悬空');
+    });
+
     if (level.exitX !== undefined) {
       if (!(level.exitX > (level.spawn || {}).x)) errors.push('出口位置非法');
       if (level.exitX > width) errors.push('出口超出关卡宽度');
@@ -228,7 +235,9 @@
     id: 'level-3',
     name: '第三关 · 无声研究所',
     width: 4600,
-    hint: '向右推进 · 抵达收容区出口',
+    hint: '向右推进 · 找到实验体收容舱',
+    bossKind: 'multiarm',
+    bossName: '多臂实验体',
     spawn: { x: 160, y: GROUND_Y },
     blocks: [
       { x: 0, y: GROUND_Y, w: 4600, h: 70 },                    // 地面
@@ -253,6 +262,8 @@
       { type: 'turret', x: 2050, y: GROUND_Y, w: 54, h: 64, hp: 4, maxHp: 4, cd: 1.2, tele: 0, burstLeft: 0, burstCd: 0 },
       { type: 'drone', x: 2150, y: 400, w: 56, h: 56, hp: 3, maxHp: 3, cd: 2.0, tele: 0 },
       { type: 'walker', x: 2680, y: GROUND_Y, w: 70, h: 50, hp: 3, maxHp: 3 },
+      { type: 'researcher', x: 2350, y: 430, w: 62, h: 88, hp: 5, maxHp: 5, cd: 1.1, tele: 0 },
+      { type: 'linkCell', x: 1600, y: GROUND_Y, w: 76, h: 56, hp: 7, maxHp: 7 },
       { type: 'spitter', x: 3400, y: 470, w: 64, h: 76, hp: 4, maxHp: 4, cd: 1.6, tele: 0 },
       { type: 'turret', elite: true, x: 3550, y: GROUND_Y, w: 54, h: 64, hp: 8, maxHp: 8, cd: 1.0, tele: 0, burstLeft: 0, burstCd: 0 },
       { type: 'drone', x: 3900, y: 430, w: 56, h: 56, hp: 3, maxHp: 3, cd: 1.8, tele: 0 },
@@ -267,13 +278,18 @@
       { x: 1850 },
       { x: 3750 },
     ],
+    // 可破坏孢子囊：挡路且接触扣血，打爆后清理出安全通道。
+    spores: [
+      { x: 1700, y: GROUND_Y, hp: 3 },
+      { x: 2820, y: GROUND_Y, hp: 3 },
+      { x: 4020, y: GROUND_Y, hp: 3 },
+    ],
     // 激光栅栏：竖直光幕，按周期开 / 关，关之前有短暂预警。
     lasers: [
       { x: 1150, y1: 470, y2: GROUND_Y, period: 3.2, onTime: 1.4, phase: 0 },
       { x: 2550, y1: 400, y2: GROUND_Y, period: 3.8, onTime: 1.3, phase: 0.35 },
       { x: 3180, y1: 470, y2: GROUND_Y, period: 3.4, onTime: 1.2, phase: 0.7 },
     ],
-    exitX: 4390,
     arena: { cameraX: 3320, left: 4200, right: 4600 },
   };
 
@@ -348,6 +364,7 @@
   let particles = [];
   let pickups = [];
   let checkpoints = [];
+  let spores = [];
   let bossArena = { active: false, cleared: false, cameraX: 2870, left: 3460, right: 4110 };
   let boss = null;
   let beams = [];
@@ -838,6 +855,7 @@
     particles = [];
     pickups = level.pickups.map(p => Object.assign({ taken: false }, p));
     checkpoints = level.checkpoints.map(c => ({ x: c.x, active: false }));
+    spores = (level.spores || []).map(s => ({ x: s.x, y: s.y, hp: s.hp, maxHp: s.hp, dead: false, flash: 0 }));
     bossArena = {
       active: false,
       cleared: false,
@@ -925,6 +943,15 @@
         w: 190, h: 150, hp: 90, maxHp: 90, actionT: 1.8,
         chargeDir: -1, charging: 0,
       });
+    } else if (kind === 'multiarm') {
+      // 多臂实验体：两条可破坏手臂是天然护甲，拆完才吃满核心伤害。
+      boss = Object.assign(base, {
+        w: 170, h: 210, hp: 100, maxHp: 100, actionT: 1.9,
+        arms: [
+          { hp: 14, maxHp: 14, dead: false, side: -1 },
+          { hp: 14, maxHp: 14, dead: false, side: 1 },
+        ],
+      });
     } else {
       boss = Object.assign(base, {
         w: 170, h: 230, hp: 100, maxHp: 100, actionT: 1.4,
@@ -934,7 +961,21 @@
   }
 
   function bossCoreY(e) {
-    return e.y - (e.bossKind === 'ironchew' ? 96 : 130);
+    return e.y - (e.bossKind === 'ironchew' ? 96 : e.bossKind === 'multiarm' ? 128 : 130);
+  }
+
+  // 多臂实验体的两条手臂各有独立判定盒，站在机体的左右前方。
+  function armBox(e, arm) {
+    return {
+      x: arm.side < 0 ? e.x - 132 : e.x + 72,
+      y: e.y - 176,
+      w: 60,
+      h: 132,
+    };
+  }
+
+  function armsAlive(e) {
+    return !!(e.arms && e.arms.some(a => !a.dead));
   }
 
   // 钻头是独立的低位判定盒：跳起来能完全越过，站立 / 蹲伏都会被撞到。
@@ -948,6 +989,10 @@
   function startBossAttack(e) {
     if (e.bossKind === 'ironchew') {
       startIronchewAttack(e);
+      return;
+    }
+    if (e.bossKind === 'multiarm') {
+      startMultiarmAttack(e);
       return;
     }
     const patterns = e.phase === 1
@@ -1110,6 +1155,11 @@
       return;
     }
 
+    if (e.bossKind === 'multiarm') {
+      multiarmUpdate(e, dt);
+      return;
+    }
+
     // 两段扫描：第一段结束后补第二段高位光束。
     if (e.pendingSweep) {
       e.pendingSweep.t -= dt;
@@ -1236,6 +1286,66 @@
     if (e.actionT <= 0) startBossAttack(e);
   }
 
+  // ---------- 第三关 Boss：多臂实验体 ----------
+  function startMultiarmAttack(e) {
+    const patterns = e.phase === 1
+      ? ['sweepLow', 'slam']
+      : ['sweepLow', 'slam', 'sweepHigh'];
+    e.attack = patterns[e.patternIndex % patterns.length];
+    e.patternIndex += 1;
+
+    e.action = 'tele';
+    const quick = e.phase === 2 ? 0.62 : 0.9;
+    e.actionT = e.attack === 'slam' ? quick : quick + 0.05;
+
+    if (e.attack === 'slam') {
+      e.slamX = clamp(player.x, bossArena.left + 90, bossArena.right - 90);
+      sfx('warnDrill');
+    } else {
+      sfx(e.attack === 'sweepLow' ? 'warnLow' : 'warnHigh');
+    }
+  }
+
+  function multiarmUpdate(e, dt) {
+    if (overlapBox(ebox(e), pbox())) hurtPlayer(1);
+
+    if (e.action === 'tele' || e.action === 'recover') {
+      e.actionT -= dt;
+      if (e.actionT > 0) return;
+      if (e.action === 'tele') {
+        if (e.attack === 'sweepLow' || e.attack === 'sweepHigh') {
+          // 低位横扫要跳，高位横扫要蹲 / 卧。
+          hazards.push({
+            kind: 'armSweep',
+            x1: e.x - 520, x2: e.x + 90,
+            y: e.attack === 'sweepLow' ? 616 : 566,
+            life: 0.32, max: 0.32, damage: 2,
+          });
+          burst(e.x - 120, e.attack === 'sweepLow' ? 616 : 566, '#d8b48a', 12, 180);
+        } else {
+          hazards.push({
+            kind: 'armSlam',
+            x: e.slamX - 90, y: 0, w: 180,
+            life: 0.3, max: 0.3, damage: 2,
+          });
+          burst(e.slamX, GROUND_Y - 12, '#d8b48a', 20, 260);
+          platformShake = 0.32;
+          shake = Math.max(shake, 10);
+        }
+        e.action = 'recover';
+        e.actionT = e.phase === 2 ? 0.5 : 0.7;
+        e.vulnerable = 1.4;
+      } else {
+        e.action = 'idle';
+        e.actionT = e.phase === 2 ? 0.7 : 0.9;
+      }
+      return;
+    }
+
+    e.actionT -= dt;
+    if (e.actionT <= 0) startBossAttack(e);
+  }
+
   function updateBeams(dt) {
     for (const b of beams) {
       b.life -= dt;
@@ -1277,6 +1387,16 @@
           burst(h.x, h.y, '#c8bfa6', 10, 170);
           hurtPlayer(1);
         }
+      } else if (h.kind === 'armSweep') {
+        if (!h.hit && h.life > 0 && overlapBox({ x: h.x1, y: h.y - 30, w: h.x2 - h.x1, h: 60 }, pbox())) {
+          h.hit = true;
+          hurtPlayer(h.damage || 2);
+        }
+      } else if (h.kind === 'armSlam') {
+        if (!h.hit && h.life > 0 && overlapBox({ x: h.x, y: GROUND_Y - 220, w: h.w, h: 220 }, pbox())) {
+          h.hit = true;
+          hurtPlayer(h.damage || 2);
+        }
       } else if (h.kind === 'acidMark' && h.life <= 0) {
         burst(h.x, GROUND_Y - 4, '#b7e34a', 8, 100);
       }
@@ -1290,6 +1410,9 @@
   }
   function ebox(e) {
     return { x: e.x - e.w / 2, y: e.y - e.h, w: e.w, h: e.h };
+  }
+  function sporeBox(sp) {
+    return { x: sp.x - 30, y: sp.y - 72, w: 60, h: 72 };
   }
   function canFit(h) {
     const box = { x: player.x - player.w / 2, y: player.y - h, w: player.w, h };
@@ -1744,16 +1867,25 @@
       if (overlapBox(box, pbox())) hurtPlayer(1);
     }
 
-    if (e.type === 'spitter') {
+    if (e.type === 'spitter' || e.type === 'researcher') {
+      const quick = e.type === 'researcher';
       e.cd -= dt;
       if (e.tele > 0) {
         e.tele -= dt;
         if (e.tele <= 0) spit(e);
-      } else if (e.cd <= 0 && dist < 820 && los(e.x, e.y - e.h * 0.7, player.x, player.y - player.h * 0.6)) {
-        e.tele = 0.65;
-        e.cd = 2.4;
+      } else if (e.cd <= 0 && dist < (quick ? 900 : 820) && los(e.x, e.y - e.h * 0.7, player.x, player.y - player.h * 0.6)) {
+        e.tele = quick ? 0.5 : 0.65;
+        e.cd = quick ? 1.5 : 2.4;
         sfx('enemyWarn');
       }
+    }
+
+    if (e.type === 'linkCell') {
+      // 链接细胞：慢速高血的近战块，负责压缩走位空间。
+      if (dist < 680 && los(e.x, e.y - e.h / 2, player.x, player.y - player.h / 2)) {
+        e.x += sign(dx) * 48 * dt;
+      }
+      if (overlapBox(box, pbox())) hurtPlayer(1);
     }
 
     if (e.type === 'drone') {
@@ -2036,6 +2168,13 @@
       waterTick = 0;
     }
 
+    // 孢子囊：挡路物，贴着走会持续吃伤害，打爆后消失。
+    for (const sp of spores) {
+      if (sp.dead) continue;
+      sp.flash = Math.max(0, sp.flash - dt);
+      if (overlapBox(sporeBox(sp), pbox())) hurtPlayer(1);
+    }
+
     // 默认辅助模式不开火；只有旧版全自动模式允许步枪自动射击。
     const autoShoot = aimMode === 'full' && weapon === 'rifle';
     if ((autoShoot || keys.fire || manualFire > 0 || touchFireHeld || padFireHeld) && p.fireCd <= 0 && p.rollTime <= 0) shoot();
@@ -2069,8 +2208,8 @@
       showToast('警告：' + lvNow.bossName);
     }
 
-    // 无 Boss 的探索段：抵达出口即完成本关。
-    if (lvNow.exitX && winTimer <= 0 && p.x > lvNow.exitX) {
+    // 无 Boss 或 Boss 已清空的关卡：抵达出口才完成本关。
+    if (lvNow.exitX && (!lvNow.bossKind || bossArena.cleared) && winTimer <= 0 && p.x > lvNow.exitX) {
       winTimer = 1.2;
       showToast('收容区出口已开启 · 区域清理完成');
       sfx('checkpoint');
@@ -2170,16 +2309,72 @@
       }
 
       if (b.friendly) {
+        // 孢子囊会挡子弹，打爆后通道才安全。
+        let hitSpore = false;
+        for (const sp of spores) {
+          if (sp.dead) continue;
+          if (pointInRect(b.x, b.y, sporeBox(sp))) {
+            b.dead = true;
+            hitSpore = true;
+            sp.hp -= b.damage;
+            sp.flash = 0.12;
+            burst(b.x, b.y, '#b7e34a', 5, 110);
+            sfx('hitFlesh');
+            if (sp.hp <= 0) {
+              sp.dead = true;
+              burst(sp.x, sp.y - 40, '#b7e34a', 22, 240);
+              shake = Math.max(shake, 6);
+              showToast('孢子囊破裂 · 通道清理');
+              sfx('enemyDeath');
+            }
+            break;
+          }
+        }
+        if (hitSpore) continue;
+
         for (const e of enemies) {
           if (e.dead) continue;
+
+          // 多臂实验体的手臂判定盒伸在机体两侧，先单独判定。
+          if (e.type === 'boss' && e.bossKind === 'multiarm' && e.arms) {
+            const arm = e.arms.find(a => !a.dead && pointInRect(b.x, b.y, armBox(e, a)));
+            if (arm) {
+              arm.hp -= b.damage;
+              arm.flash = 0.12;
+              b.dead = true;
+              burst(b.x, b.y, '#d8b48a', 6, 140);
+              sfx('hitShell');
+              if (arm.hp <= 0) {
+                arm.dead = true;
+                burst(e.x + arm.side * 100, e.y - 120, '#d8b48a', 22, 260);
+                shake = Math.max(shake, 8);
+                if (e.arms.every(a => a.dead)) {
+                  e.stagger = 1.6;
+                  e.vulnerable = 2;
+                  e.action = 'idle';
+                  e.actionT = 1.2;
+                  showToast('双臂断裂 · 核心完全暴露');
+                  sfx('phase');
+                } else {
+                  showToast('手臂断裂 · 再拆另一条');
+                }
+              }
+              break;
+            }
+          }
+
           if (pointInRect(b.x, b.y, ebox(e))) {
             let dmg = b.damage;
             if (e.type === 'boss') {
-              // 子弹先撞到外壳，按命中高度判断是否打中胸口核心。
-              const coreY = bossCoreY(e);
-              const band = e.vulnerable > 0 ? 54 : 40;
-              if (Math.abs(b.y - coreY) < band) {
-                dmg = e.vulnerable > 0 ? 3 : 2;
+              if (e.bossKind === 'multiarm' && armsAlive(e)) {
+                dmg = Math.max(1, Math.round(dmg * 0.25));
+              } else {
+                // 子弹先撞到外壳，按命中高度判断是否打中胸口核心。
+                const coreY = bossCoreY(e);
+                const band = e.vulnerable > 0 ? 54 : 40;
+                if (Math.abs(b.y - coreY) < band) {
+                  dmg = e.vulnerable > 0 ? 3 : 2;
+                }
               }
             }
             e.hp -= dmg;
@@ -2438,6 +2633,31 @@
       ctx.restore();
     }
 
+    // 可破坏孢子囊
+    for (const sp of spores) {
+      if (sp.dead) continue;
+      const sway = Math.sin(elapsed * 2 + sp.x) * 3;
+      ctx.fillStyle = sp.flash > 0 ? '#fff6dc' : 'rgba(183,227,74,.85)';
+      ctx.beginPath();
+      ctx.ellipse(sp.x + sway, sp.y - 40, 28, 36, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(60,90,30,.7)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(40,70,24,.55)';
+      for (let i = -1; i <= 1; i += 1) {
+        ctx.beginPath();
+        ctx.arc(sp.x + sway + i * 12, sp.y - 48 + i * 9, 5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (sp.hp < sp.maxHp) {
+        ctx.fillStyle = 'rgba(20,28,22,.7)';
+        ctx.fillRect(sp.x - 26, sp.y - 88, 52, 5);
+        ctx.fillStyle = '#b7e34a';
+        ctx.fillRect(sp.x - 26, sp.y - 88, 52 * (sp.hp / sp.maxHp), 5);
+      }
+    }
+
     // 检查点
     for (const cp of checkpoints) {
       ctx.strokeStyle = cp.active ? '#e8843c' : '#5c6b61';
@@ -2693,6 +2913,117 @@
     ctx.globalAlpha = 1;
   }
 
+  // 多臂实验体：培养舱里的半机械躯体，两条可破坏手臂挡在核心前。
+  function drawMultiarm(e) {
+    const x = e.x;
+    const y = e.y;
+    const phase2 = e.phase === 2;
+    const bodyFlash = e.flash > 0 ? '#fff6dc' : '#c9d2c6';
+
+    // 底座
+    ctx.fillStyle = '#4b5850';
+    rr(x - 54, y - 40, 108, 40, 8);
+    ctx.fill();
+
+    // 躯干
+    ctx.fillStyle = bodyFlash;
+    rr(x - 62, y - 186, 124, 150, 18);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(40,52,44,.55)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    // 培养管
+    ctx.fillStyle = 'rgba(169,238,227,.28)';
+    rr(x - 40, y - 176, 80, 116, 14);
+    ctx.fill();
+
+    // 手臂
+    for (const arm of (e.arms || [])) {
+      const side = arm.side;
+      const active = !arm.dead;
+      const shoulderX = x + side * 56;
+      const shoulderY = y - 152;
+      const handX = active
+        ? x + side * (e.action === 'tele' && e.attack === 'sweepLow' ? 150 : 118)
+        : x + side * 74;
+      const handY = active ? y - 30 : y - 62;
+
+      ctx.strokeStyle = arm.flash > 0 ? '#fff6dc' : active ? '#d8b48a' : '#6d6a5e';
+      ctx.lineWidth = 14;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(shoulderX, shoulderY);
+      ctx.lineTo(x + side * 96, y - 96);
+      ctx.lineTo(handX, handY);
+      ctx.stroke();
+      ctx.lineCap = 'butt';
+
+      // 爪
+      ctx.fillStyle = active ? '#b7a47e' : '#5a574d';
+      ctx.beginPath();
+      ctx.arc(handX, handY, 16, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 手臂血条
+      if (active && arm.hp < arm.maxHp) {
+        ctx.fillStyle = 'rgba(20,28,22,.7)';
+        ctx.fillRect(shoulderX - 26, shoulderY - 22, 52, 6);
+        ctx.fillStyle = '#d8b48a';
+        ctx.fillRect(shoulderX - 26, shoulderY - 22, 52 * (arm.hp / arm.maxHp), 6);
+      }
+    }
+
+    // 核心
+    const coreY = y - 128;
+    const pulse = 1 + Math.sin(elapsed * 4) * 0.08;
+    const glow = ctx.createRadialGradient(x, coreY, 4, x, coreY, 52);
+    glow.addColorStop(0, phase2 ? 'rgba(255,122,92,.45)' : 'rgba(87,208,195,.4)');
+    glow.addColorStop(1, 'rgba(87,208,195,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(x - 60, coreY - 60, 120, 120);
+    ctx.fillStyle = armsAlive(e) ? '#5f8f84' : '#ffb15c';
+    ctx.beginPath();
+    ctx.arc(x, coreY, (phase2 ? 22 : 18) * pulse, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#d8fff7';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    if (!armsAlive(e)) {
+      ctx.fillStyle = '#fff0b8';
+      ctx.font = '600 12px "PingFang SC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('核心暴露', x, y - 208);
+    }
+
+    // 招式预警
+    if (e.action === 'tele') {
+      if (e.attack === 'sweepLow' || e.attack === 'sweepHigh') {
+        const bandY = e.attack === 'sweepLow' ? 616 : 566;
+        ctx.save();
+        ctx.globalAlpha = 0.35 + Math.sin(elapsed * 18) * 0.2;
+        ctx.fillStyle = '#ffb15c';
+        ctx.fillRect(x - 520, bandY - 26, 610, 52);
+        ctx.restore();
+        ctx.fillStyle = '#ffd9c0';
+        ctx.font = '600 13px "PingFang SC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(e.attack === 'sweepLow' ? '跳跃' : '蹲伏', x - 260, bandY - 36);
+      } else if (e.attack === 'slam') {
+        ctx.save();
+        ctx.globalAlpha = 0.4 + Math.sin(elapsed * 18) * 0.2;
+        ctx.fillStyle = 'rgba(255,122,92,.35)';
+        ctx.fillRect(e.slamX - 90, GROUND_Y - 220, 180, 220);
+        ctx.restore();
+        ctx.fillStyle = '#ffd9c0';
+        ctx.font = '600 13px "PingFang SC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('重砸', e.slamX, GROUND_Y - 232);
+      }
+    }
+  }
+
   // 铁啮：矮宽履带车 + 可旋转钻头，弱点在车体中央的动力核心。
   function drawIronchew(e) {
     const x = e.x;
@@ -2876,6 +3207,48 @@
       }
     }
 
+    if (e.type === 'researcher') {
+      const bob = Math.sin(elapsed * 4 + e.x) * 2;
+      ctx.fillStyle = e.flash > 0 ? '#fff6dc' : '#e9e5d9';
+      ctx.fillRect(x - 26, y - e.h + bob, 52, e.h - 8);
+      ctx.fillStyle = '#8f9a8e';
+      ctx.fillRect(x - 26, y - 50 + bob, 52, 14);
+      ctx.fillStyle = '#5f7a70';
+      ctx.beginPath();
+      ctx.arc(x, y - e.h + 16 + bob, 15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#c9a26a';
+      ctx.fillRect(player.x > e.x ? x + 18 : x - 42, y - 64 + bob, 24, 8);
+      if (e.tele > 0) {
+        ctx.strokeStyle = 'rgba(255,122,92,.8)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(x, y - e.h + 16 + bob, 20, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+
+    if (e.type === 'linkCell') {
+      const pulse = Math.sin(elapsed * 5 + e.x) * 3;
+      ctx.fillStyle = e.flash > 0 ? '#fff6dc' : '#7fae3c';
+      ctx.beginPath();
+      ctx.ellipse(x, y - 30, 34 + pulse, 26 + pulse, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#4f7a24';
+      ctx.lineWidth = 3;
+      for (let i = -2; i <= 2; i += 1) {
+        ctx.beginPath();
+        ctx.moveTo(x + i * 12, y - 12);
+        ctx.lineTo(x + i * 14 + Math.sin(elapsed * 6 + i) * 5, y);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#d8ff9a';
+      ctx.beginPath();
+      ctx.arc(x - 8, y - 38, 5, 0, Math.PI * 2);
+      ctx.arc(x + 10, y - 32, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     if (e.type === 'spitter') {
       ctx.fillStyle = e.flash > 0 ? '#fff6dc' : '#c9c2ad';
       ctx.beginPath();
@@ -2939,6 +3312,8 @@
 
     if (e.type === 'boss' && e.bossKind === 'ironchew') {
       drawIronchew(e);
+    } else if (e.type === 'boss' && e.bossKind === 'multiarm') {
+      drawMultiarm(e);
     } else if (e.type === 'boss') {
       const phase2 = e.phase === 2;
       const bodyFlash = e.flash > 0 ? '#fff6dc' : '#8b958a';
@@ -3452,7 +3827,7 @@
       ctx.fillText('深绿回声', W / 2, 250);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.10', W / 2, 292);
+      ctx.fillText('灰盒可玩原型 v0.11', W / 2, 292);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('三关段落：跑图、检查点、改件三选一、两阶段 Boss', W / 2, 348);
@@ -3872,7 +4247,7 @@
 
   // 调试导出：只给自动化测试读取状态与驱动动作，不参与游戏逻辑。
   window.__DGE__ = {
-    resetGame, respawn, spawnBoss, startBossAttack, executeBossAttack, bossUpdate, bossCoreY,
+    resetGame, respawn, spawnBoss, startBossAttack, executeBossAttack, bossUpdate, bossCoreY, armBox,
     update, updateBullets, updateBeams, updateHazards, updateAimTarget,
     tryJump, roll, cycleStance, applyStance, canFit, shoot, switchWeapon, cycleAimMode, hurtPlayer,
     openReward, closeReward, chooseReward, rerollReward, healPlayer, dealRewardCards, nearReward,
@@ -3893,6 +4268,7 @@
     get bossArena() { return bossArena; },
     get pickups() { return pickups; },
     get checkpoints() { return checkpoints; },
+    get spores() { return spores; },
     get platforms() { return platforms; },
     get blocks() { return blocks; },
     get winTimer() { return winTimer; },
