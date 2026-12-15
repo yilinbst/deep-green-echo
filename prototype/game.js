@@ -1,4 +1,6 @@
-/* 深绿回声 · 灰盒原型 v0.8
+/* 深绿回声 · 灰盒原型 v0.9
+ * v0.9：第二关加入移动平台与升降水位——平台带基准点并携带玩家，水位按周期涨落，
+ *       涨潮时减速并周期掉血；关卡自检新增移动平台与水位段配置校验。
  * v0.8：铁啮的钻头改为独立低位判定盒——突进时贴地危险带可视化，跳起可完全越过，
  *       站立 / 蹲伏仍会被撞到；撞到边界时会提示「钻头卡入边界 · 反击窗口」。
  * v0.7：第二关 Boss「隧道掘进机 铁啮」——钻头突进 + 落石两阶段；
@@ -109,6 +111,11 @@
     });
     platformList.forEach((p, i) => {
       if (!(p.w > 0 && p.h > 0)) errors.push('平台 ' + i + ' 尺寸非法');
+      if (p.move) {
+        if (p.move.axis !== 'x' && p.move.axis !== 'y') errors.push('平台 ' + i + ' 移动轴非法');
+        if (!(p.move.range > 0)) errors.push('平台 ' + i + ' 移动范围非法');
+        if (!(p.move.speed > 0)) errors.push('平台 ' + i + ' 移动速度非法');
+      }
     });
     for (let i = 0; i < solids.length; i += 1) {
       for (let j = i + 1; j < solids.length; j += 1) {
@@ -138,6 +145,14 @@
     if (arena.left < 0 || arena.right > width) errors.push('战场超出关卡宽度');
     if (!(arena.cameraX >= 0 && arena.cameraX <= width - W)) errors.push('战场镜头位置越界');
 
+    const water = level.water;
+    if (water) {
+      if (!(water.x1 < water.x2)) errors.push('水位段左右颠倒');
+      if (water.x1 < 0 || water.x2 > width) errors.push('水位段超出关卡宽度');
+      if (!(water.rise >= 0)) errors.push('水位涨幅非法');
+      if (!(water.period > 0)) errors.push('水位周期非法');
+    }
+
     return errors;
   }
 
@@ -161,10 +176,11 @@
     platforms: [
       { x: 480, y: 540, w: 200, h: 18 },
       { x: 820, y: 570, w: 150, h: 18 },
-      { x: 1500, y: 500, w: 220, h: 18 },
+      { x: 1500, y: 500, w: 220, h: 18, move: { axis: 'x', range: 110, speed: 55, phase: 0 } },
       { x: 2450, y: 430, w: 200, h: 18 },
-      { x: 3020, y: 505, w: 150, h: 18 },
+      { x: 3020, y: 505, w: 150, h: 18, move: { axis: 'y', range: 65, speed: 40, phase: 0.5 } },
     ],
+    water: { x1: 1950, x2: 2290, baseY: 660, rise: 60, period: 7 },
     enemies: [
       { type: 'walker', x: 700, y: GROUND_Y, w: 70, h: 50, hp: 3, maxHp: 3 },
       { type: 'spitter', x: 1200, y: 470, w: 64, h: 76, hp: 4, maxHp: 4, cd: 1.4, tele: 0 },
@@ -327,6 +343,7 @@
   const SAVE_VERSION = 2;
   let save = emptySave();
   let runFarthest = 0;
+  let waterTick = 0;
 
   function emptySave() {
     return {
@@ -682,10 +699,51 @@
     return { x: W / 2 - 300, y: 200 + i * 58, w: 600, h: 44 };
   }
 
+  // 平台实例化：移动平台保留基准点，避免运行时位置污染关卡数据。
+  function makePlatforms(level) {
+    return (level.platforms || []).map(p => Object.assign({
+      baseX: p.x,
+      baseY: p.y,
+      t: p.move ? p.move.phase * Math.PI * 2 : 0,
+      dx: 0,
+      dy: 0,
+    }, p));
+  }
+
+  function updatePlatforms(dt) {
+    for (const pl of platforms) {
+      if (!pl.move) continue;
+      const m = pl.move;
+      const span = Math.max(1, m.range);
+      pl.t += dt * (m.speed / span);
+      const off = Math.sin(pl.t) * m.range;
+      const nx = m.axis === 'x' ? pl.baseX + off : pl.baseX;
+      const ny = m.axis === 'y' ? pl.baseY + off : pl.baseY;
+      pl.dx = nx - pl.x;
+      pl.dy = ny - pl.y;
+      pl.x = nx;
+      pl.y = ny;
+    }
+  }
+
+  // 水位按正弦在 baseY 与 baseY - rise 之间升降，只有涨潮时会没过脚面。
+  function waterYAt() {
+    const w = currentLevel().water;
+    if (!w) return Infinity;
+    const cycle = (Math.sin((elapsed / w.period) * Math.PI * 2 - Math.PI / 2) + 1) / 2;
+    return w.baseY - w.rise * cycle;
+  }
+
+  function inWater() {
+    const w = currentLevel().water;
+    if (!w) return false;
+    return player.x > w.x1 && player.x < w.x2 && player.y > waterYAt();
+  }
+
   function resetGame() {
     const level = currentLevel();
     blocks = level.blocks;
-    platforms = level.platforms;
+    platforms = makePlatforms(level);
     player = {
       x: level.spawn.x, y: level.spawn.y, vx: 0, vy: 0, w: PLAYER.w, h: PLAYER.hStand,
       stance: 'stand', facing: 1, onGround: false, coyote: 0,
@@ -732,6 +790,7 @@
     elapsed = 0;
     runFarthest = 0;
     lives = HARDCORE_LIVES;
+    waterTick = 0;
     toastT = 0;
     state = 'play';
     applyStance('stand');
@@ -1770,6 +1829,7 @@
       if (p.vy >= 0 && prevBottom <= pl.y + 2 && p.y >= pl.y && p.x + p.w / 2 > pl.x && p.x - p.w / 2 < pl.x + pl.w) {
         const impact = p.vy;
         p.y = pl.y;
+        p.x += pl.dx;
         p.vy = 0;
         p.onGround = true;
         if (impact > 620) sfx('land');
@@ -1843,12 +1903,26 @@
       if (joy.active) ax += joy.dx;
       ax = clamp(ax, -1, 1);
       if (Math.abs(ax) > 0.12) p.facing = sign(ax);
-      const sp = p.stance === 'stand' ? PLAYER.speed : p.stance === 'crouch' ? PLAYER.crouchSpeed : PLAYER.proneSpeed;
+      const base = p.stance === 'stand' ? PLAYER.speed : p.stance === 'crouch' ? PLAYER.crouchSpeed : PLAYER.proneSpeed;
+      const sp = inWater() ? base * 0.6 : base;
       p.vx = ax * sp;
     }
 
+    updatePlatforms(dt);
     collidePlayer(dt);
     updateAimTarget();
+
+    // 积水段：涨潮时持续减速并周期性掉血。
+    if (inWater()) {
+      waterTick -= dt;
+      if (waterTick <= 0) {
+        waterTick = 1.4;
+        hurtPlayer(1);
+        showToast('积水带电 · 尽快离开水位段');
+      }
+    } else {
+      waterTick = 0;
+    }
 
     // 默认辅助模式不开火；只有旧版全自动模式允许步枪自动射击。
     const autoShoot = aimMode === 'full' && weapon === 'rifle';
@@ -2182,6 +2256,32 @@
       ctx.fillRect(p.x, p.y + pj, p.w, p.h);
       ctx.fillStyle = '#88a892';
       ctx.fillRect(p.x, p.y + pj, p.w, 4);
+      if (p.move) {
+        ctx.fillStyle = '#e8843c';
+        ctx.fillRect(p.x, p.y + pj, 6, p.h);
+        ctx.fillRect(p.x + p.w - 6, p.y + pj, 6, p.h);
+      }
+    }
+
+    // 水位段：涨潮时平面上升，没过脚面就会减速掉血。
+    const water = currentLevel().water;
+    if (water) {
+      const wy = waterYAt();
+      ctx.save();
+      ctx.globalAlpha = 0.42;
+      ctx.fillStyle = '#2e6f6a';
+      ctx.fillRect(water.x1, wy, water.x2 - water.x1, GROUND_Y + 18 - wy);
+      ctx.globalAlpha = 0.75;
+      ctx.strokeStyle = '#8fd8cd';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (let wx = water.x1; wx <= water.x2; wx += 24) {
+        const yy = wy + Math.sin(wx * 0.05 + elapsed * 2) * 2;
+        if (wx === water.x1) ctx.moveTo(wx, yy);
+        else ctx.lineTo(wx, yy);
+      }
+      ctx.stroke();
+      ctx.restore();
     }
 
     // 检查点
@@ -3173,7 +3273,7 @@
       ctx.fillText('深绿回声', W / 2, 250);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.8', W / 2, 292);
+      ctx.fillText('灰盒可玩原型 v0.9', W / 2, 292);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('两关段落：跑图、检查点、改件三选一、两阶段 Boss', W / 2, 348);
@@ -3600,7 +3700,7 @@
     openPause, movePause, activatePause, openSettings, moveSettings, adjustSetting, activateSettings,
     settingsValue, volumeGain, shakeOffset, layoutTouch,
     saveGame, loadSave, saveSummary, hasSaveRecord, cycleDifficulty, isHardcore,
-    loadLevel, advanceLevel,
+    loadLevel, advanceLevel, waterYAt, inWater,
     padSnapshot, pollGamepad, burst, validateLevel,
     drawWorld, drawHUD, drawOverlay,
     get state() { return state; },
@@ -3613,6 +3713,8 @@
     get bossArena() { return bossArena; },
     get pickups() { return pickups; },
     get checkpoints() { return checkpoints; },
+    get platforms() { return platforms; },
+    get blocks() { return blocks; },
     get winTimer() { return winTimer; },
     get platformShake() { return platformShake; },
     get minionCap() { return MINION_CAP; },
