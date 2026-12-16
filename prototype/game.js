@@ -1,4 +1,7 @@
-/* 深绿回声 · 灰盒原型 v0.33
+/* 深绿回声 · 灰盒原型 v0.34
+ * v0.34：奖励内容扩充——改件池新增「双枪节奏 / 弱点过载 / 补给亲和」三个家族（6 家族共 18 张），
+ *        候选按家族轮换不再总是同一批；遗物扩到 4 件（回声弹仓 / 未寄出的信 / 空白身份牌），
+ *        单槽可替换并撤销旧遗物代价；第五关补预设改件容器，俯视关补给也能正常拾取。
  * v0.33：射击帧与 Boss 逐帧动画——主角新增站 / 跑 / 跳三张举枪射击位图，开火后 0.16 秒切射击帧
  *        （受击 / 翻滚 / 蹲卧仍优先，旧立绘继续叠程序化枪口闪光）；六台 Boss 各补蓄力（windup）
  *        与出招（strike）两张整幅逐帧位图，受击时换同帧高亮受击帧，断臂 / 硬直 / 待机仍走拆件；
@@ -198,6 +201,9 @@
     (level.pickups || []).forEach((p, i) => {
       if (!placed(p.x, p.y)) errors.push('拾取物 ' + i + ' 悬空（' + p.x + ', ' + p.y + '）');
     });
+    if (level.reward && !inBounds(level.reward.x, level.reward.y)) {
+      errors.push('改件容器超出关卡范围');
+    }
     (level.checkpoints || []).forEach((c, i) => {
       const y = c.y === undefined ? GROUND_Y : c.y;
       if (!placed(c.x, y)) errors.push('检查点 ' + i + ' 悬空（' + c.x + '）');
@@ -466,6 +472,8 @@
     checkpoints: [
       { x: 1120, y: 780 },
     ],
+    // v0.34：俯视关没有精英哨戒炮，预设一处改件容器，保证每关都有一次改件选择
+    reward: { x: 1450, y: 800 },
     arena: { cameraX: 920, left: 1780, right: 2140, top: 240, bottom: 1360, cx: 1950, cy: 800 },
   };
 
@@ -592,6 +600,10 @@
     recycleMag: { kills: { 1: 12, 2: 8, 3: 5 } },
     rollSurplus: { scale: { 1: 0.92, 2: 0.85, 3: 0.78 } },
     dangerInstinct: { reduce: { 1: 1, 2: 2, 3: 3 }, cd: { 1: 8, 2: 6, 3: 5 } },
+    // v0.34 新增三个家族：切枪增伤 / 连续命中过载 / 补给强化
+    quickDraw: { shots: { 1: 3, 2: 5, 3: 5 }, bonus: { 1: 0.15, 2: 0.25, 3: 0.35 } },
+    weakOverload: { need: { 1: 6, 2: 5, 3: 4 }, bonus: { 1: 2, 2: 3, 3: 4 } },
+    supplyAffinity: { heal: { 1: 0.25, 2: 0.5, 3: 0.5 }, pulse: { 1: 0, 2: 0, 3: 1 } },
   };
   // 粒子和子弹都有硬上限，超了丢最旧的一批，避免长时间战斗后卡顿。
   const MAX_PARTICLES = 260;
@@ -649,12 +661,74 @@
       effect: '受击后 2 秒内，下一次伤害减 3；每 5 秒最多一次',
       cost: '',
     },
+    // v0.34：三个新家族从第二关起进入改件池（首关仍固定三张 I 级教学卡）
+    {
+      id: 'quickDraw', family: 'quickDraw', name: '双枪节奏 I', tier: 1, minLevel: 1, kind: 'mod',
+      effect: '切枪后 3 次射击伤害 +15%',
+      cost: '',
+    },
+    {
+      id: 'quickDrawII', family: 'quickDraw', name: '双枪节奏 II', tier: 2, minLevel: 2, kind: 'mod',
+      effect: '切枪后 5 次射击伤害 +25%',
+      cost: '',
+    },
+    {
+      id: 'quickDrawIII', family: 'quickDraw', name: '双枪节奏 III', tier: 3, minLevel: 3, kind: 'mod',
+      effect: '切枪后 5 次射击伤害 +35%',
+      cost: '',
+    },
+    {
+      id: 'weakOverload', family: 'weakOverload', name: '弱点过载 I', tier: 1, minLevel: 1, kind: 'mod',
+      effect: '连续命中同一目标 6 次后，下一击额外 +2 伤害',
+      cost: '',
+    },
+    {
+      id: 'weakOverloadII', family: 'weakOverload', name: '弱点过载 II', tier: 2, minLevel: 2, kind: 'mod',
+      effect: '连续命中同一目标 5 次后，下一击额外 +3 伤害',
+      cost: '',
+    },
+    {
+      id: 'weakOverloadIII', family: 'weakOverload', name: '弱点过载 III', tier: 3, minLevel: 3, kind: 'mod',
+      effect: '连续命中同一目标 4 次后，下一击额外 +4 伤害',
+      cost: '',
+    },
+    {
+      id: 'supplyAffinity', family: 'supplyAffinity', name: '补给亲和 I', tier: 1, minLevel: 1, kind: 'mod',
+      effect: '急救喷雾 / 整备箱的恢复量 +25%',
+      cost: '',
+    },
+    {
+      id: 'supplyAffinityII', family: 'supplyAffinity', name: '补给亲和 II', tier: 2, minLevel: 2, kind: 'mod',
+      effect: '急救喷雾 / 整备箱的恢复量 +50%',
+      cost: '',
+    },
+    {
+      id: 'supplyAffinityIII', family: 'supplyAffinity', name: '补给亲和 III', tier: 3, minLevel: 3, kind: 'mod',
+      effect: '恢复量 +50%；拾取补给时释放脉冲清除附近敌弹',
+      cost: '',
+    },
   ];
 
-  const FIRST_RELIC = {
-    id: 'symbioticFilter', name: '共生滤芯', kind: 'relic',
-    effect: '所有恢复效果 +50%', cost: '最大生命 -1',
-  };
+  // 回声遗物池（v0.34 扩到 4 件）：单遗物槽，新遗物可替换旧遗物并撤销旧遗物代价。
+  const RELICS = [
+    {
+      id: 'symbioticFilter', name: '共生滤芯', kind: 'relic',
+      effect: '所有恢复效果 +50%', cost: '最大生命 -1', hud: '恢复 +50% · 生命 -1',
+    },
+    {
+      id: 'echoMag', name: '回声弹仓', kind: 'relic',
+      effect: '切枪后下一发额外射出一枚不耗弹的回声弹（6 秒冷却）', cost: '只在切枪后触发', hud: '切枪回声弹',
+    },
+    {
+      id: 'unsentLetter', name: '未寄出的信', kind: 'relic',
+      effect: '每缺 1 格生命，射击间隔缩短 7%（最多 -30%）', cost: '需要保持在低生命', hud: '残血射速提升',
+    },
+    {
+      id: 'blankTag', name: '空白身份牌', kind: 'relic',
+      effect: '每关一次：致命伤害后原地以 2 格生命复起', cost: '每关仅一次 · 硬核无效', hud: '每关一次复起',
+    },
+  ];
+  const FIRST_RELIC = RELICS[0];
 
   // ---------- 状态 ----------
   let state = 'title'; // title | play | dead | pause | win
@@ -686,8 +760,11 @@
     };
   }
   let build = makeBuild();
-  let rewardNode = null;   // 精英哨戒炮清空后落下的改件容器
+  let rewardNode = null;   // 精英哨戒炮清空后落下的改件容器，或关卡预设的改件节点
   let rewardPanel = null;  // 暂停式三选一面板
+  let overloadTarget = null; // 弱点过载：当前连续命中的目标
+  let overloadHits = 0;
+  let blankTagUsed = false;  // 空白身份牌：本关是否已触发过复起
   let camera = { x: 0, y: 0 };
   let shake = 0;
   let deadTimer = 0;
@@ -1023,7 +1100,7 @@
       weapon: WEAPONS[raw.weapon] ? raw.weapon : 'rifle',
       build: {
         mods: Array.isArray(b.mods) ? b.mods.filter(id => MOD_POOL.some(m => m.id === id)).slice(0, MOD_SLOTS) : [],
-        relic: b.relic === FIRST_RELIC.id ? b.relic : null,
+        relic: RELICS.some(r => r.id === b.relic) ? b.relic : null,
         recycle: Math.round(numberOr(b.recycle, 0, 0, 3)),
         kills: Math.round(numberOr(b.kills, 0, 0, 99999)),
         weaponMk: { rifle: mkOf('rifle'), shotgun: mkOf('shotgun'), rail: mkOf('rail'), grenade: mkOf('grenade') },
@@ -1450,6 +1527,7 @@
       hp: 5, maxHp: 5, invuln: 0, fireCd: 0, rollTime: 0, rollCd: 0,
       rollDir: 1, stanceCd: 0, preStance: 'stand', muzzle: 0, firePose: 0, hurtT: 0,
       surplus: 0, guardWindow: 0, guardCd: 0, moveAngle: 0, rollAngle: 0,
+      echoReady: false, echoCd: 0, qdLeft: 0, qdBonus: 0,
     };
     enemies = makeEnemies();
     bullets = [];
@@ -1474,8 +1552,11 @@
     beams = [];
     hazards = [];
     build = keep || makeBuild();
-    rewardNode = null;
+    rewardNode = level.reward ? { x: level.reward.x, y: level.reward.y, opened: false } : null;
     rewardPanel = null;
+    overloadTarget = null;
+    overloadHits = 0;
+    blankTagUsed = false;
     winTimer = 0;
     deaths = 0;
     hintsShown = {};
@@ -2514,6 +2595,7 @@
     if (!had) build.ownedWeapons.push(w);
     addWeaponAmmo(w, WEAPONS[w].pickup);
     weapon = w;
+    onWeaponSwitched();
     showToast((had ? '补充：' : '获得武器：') + weaponName(w) + ' · ' + ammoText(w));
     if (build.ownedWeapons.length >= WEAPON_ORDER.length) unlockAchievement('arsenal');
     return true;
@@ -2527,12 +2609,25 @@
       const next = owned[(start + i) % owned.length];
       if (next === weapon || weaponAmmo(next) <= 0) continue;
       weapon = next;
+      onWeaponSwitched();
       sfx('switchWeapon');
       showToast('切换：' + weaponName(next) + ' · ' + ammoText(next));
       return;
     }
     sfx('empty');
     showToast('特殊武器弹药耗尽');
+  }
+
+  // 切枪后的即时触发：双枪节奏蓄层、回声弹仓装填下一发回声弹。
+  function onWeaponSwitched() {
+    const p = player;
+    if (!p) return;
+    const qdTier = modTier('quickDraw');
+    if (qdTier) {
+      p.qdLeft = modStat('quickDraw', 'shots', 3);
+      p.qdBonus = modStat('quickDraw', 'bonus', 0.15);
+    }
+    if (build.relic === 'echoMag' && p.echoCd <= 0) p.echoReady = true;
   }
 
   function showToast(t) {
@@ -2571,29 +2666,99 @@
     return MOD_POOL.filter(m => (m.minLevel || 0) <= levelIndex);
   }
 
+  function relicById(id) {
+    return RELICS.find(r => r.id === id) || null;
+  }
+
   function healPlayer(amount) {
-    const gain = build.relic === 'symbioticFilter' ? Math.ceil(amount * 1.5) : amount;
+    let gain = amount;
+    // 补给亲和：急救喷雾 / 整备箱的恢复量按等级放大，再吃共生滤芯的 +50%
+    const supply = modStat('supplyAffinity', 'heal', 0);
+    if (supply > 0) gain = Math.ceil(gain * (1 + supply));
+    if (build.relic === 'symbioticFilter') gain = Math.ceil(gain * 1.5);
     const before = player.hp;
     player.hp = Math.min(player.maxHp, player.hp + gain);
     return player.hp - before;
   }
 
+  // 装备 / 替换遗物：先撤销旧遗物的一次性代价，再应用新遗物（单遗物槽）。
   function grantRelic(relic) {
-    if (!relic || build.relic) return false;
+    if (!relic) return false;
+    const prev = relicById(build.relic);
+    if (prev && prev.id === relic.id) return false;
+    if (prev && prev.id === 'symbioticFilter') {
+      player.maxHp = Math.min(5, player.maxHp + 1);
+      player.hp = Math.min(player.hp, player.maxHp);
+    }
+    if (relic.id === 'symbioticFilter') {
+      player.maxHp = Math.max(1, player.maxHp - 1);
+      player.hp = Math.min(player.hp, player.maxHp);
+    }
     build.relic = relic.id;
-    player.maxHp = Math.max(1, player.maxHp - 1);
-    player.hp = Math.min(player.hp, player.maxHp);
-    showToast('遗物：' + relic.name + ' · ' + relic.cost);
+    player.echoReady = false;
+    showToast((prev ? '替换遗物：' : '遗物：') + relic.name + ' · ' + relic.cost);
     return true;
   }
 
-  // 未拥有的候选优先占位；高等级改件优先，重复卡自然被挤到后面。
+  // 下一个可替换的遗物候选：首件固定共生滤芯（教学），之后按关卡轮换且不重复当前遗物。
+  function nextRelicOffer() {
+    if (!build.relic) return RELICS[0];
+    const pool = RELICS.filter(r => r.id !== build.relic);
+    return pool[Math.max(0, levelIndex) % pool.length];
+  }
+
+  // 补给亲和 III：拾取补给时释放脉冲，清除附近敌方弹体。
+  function supplyPulse() {
+    if (!modStat('supplyAffinity', 'pulse', 0)) return;
+    let cleared = 0;
+    const px = player.x;
+    const py = player.y - player.h * 0.5;
+    for (const b of bullets) {
+      if (b.friendly || b.dead) continue;
+      if (Math.hypot(b.x - px, b.y - py) < 190) {
+        b.dead = true;
+        cleared += 1;
+      }
+    }
+    if (cleared > 0) {
+      burst(px, py, '#7dffb0', 18, 240);
+      sfx('overheat');
+      showToast('补给亲和：脉冲清除 ' + cleared + ' 发敌弹');
+    }
+  }
+
+  // 候选生成：每个家族只展示最值得拿的一张（未拥有的最高级优先，否则已拥有最高级作为重复卡），
+  // 并按当前关卡轮换起始家族，让 6 个家族都有机会出现在三张候选里。
   function dealRewardCards() {
     const avail = availableMods();
-    const unowned = avail.filter(m => !hasMod(m.id)).sort((a, b) => b.tier - a.tier);
-    const owned = avail.filter(m => hasMod(m.id)).sort((a, b) => b.tier - a.tier);
-    const picked = unowned.slice(0, MOD_SLOTS);
-    for (const m of owned) {
+    const familyOrder = [];
+    const bestByFamily = {};
+    for (const m of avail) {
+      if (!bestByFamily[m.family]) {
+        bestByFamily[m.family] = { unowned: null, owned: null };
+        familyOrder.push(m.family);
+      }
+      const slot = bestByFamily[m.family];
+      if (hasMod(m.id)) {
+        if (!slot.owned || m.tier > slot.owned.tier) slot.owned = m;
+      } else if (!slot.unowned || m.tier > slot.unowned.tier) {
+        slot.unowned = m;
+      }
+    }
+    const unowned = [];
+    const ownedDup = [];
+    for (const fam of familyOrder) {
+      const slot = bestByFamily[fam];
+      if (slot.unowned) unowned.push(slot.unowned);
+      else if (slot.owned) ownedDup.push(slot.owned);
+    }
+    const rotate = list => {
+      if (list.length <= 1) return list.slice();
+      const off = ((levelIndex % list.length) + list.length) % list.length;
+      return list.slice(off).concat(list.slice(0, off));
+    };
+    const picked = rotate(unowned).slice(0, MOD_SLOTS);
+    for (const m of ownedDup) {
       if (picked.length >= MOD_SLOTS) break;
       picked.push(m);
     }
@@ -2605,22 +2770,37 @@
   }
 
   function nearReward() {
-    return !!rewardNode && !rewardNode.opened
-      && Math.abs(player.x - rewardNode.x) < 80
-      && Math.abs(player.y - GROUND_Y) < 120;
+    if (!rewardNode || rewardNode.opened) return false;
+    const ry = rewardNode.y === undefined ? GROUND_Y : rewardNode.y;
+    const py = isTopdown() ? player.y : GROUND_Y;
+    return Math.hypot(player.x - rewardNode.x, py - ry) < 86;
   }
 
   function openReward() {
     if (state !== 'play' || !nearReward()) return false;
     rewardPanel = {
       cards: dealRewardCards(),
-      relic: build.relic ? null : FIRST_RELIC,
+      relic: nextRelicOffer(),
+      relicTaken: false,
       rerollUsed: false,
       canReroll: build.recycle >= RECYCLE_FULL,
     };
     state = 'reward';
     sfx('card');
     return true;
+  }
+
+  // 遗物槽已占用时，按 4 可单独把当前遗物换成面板上的候选；只取改件则保留原遗物。
+  function takeRelic() {
+    if (state !== 'reward' || !rewardPanel) return false;
+    if (!rewardPanel.relic || rewardPanel.relicTaken) return false;
+    if (build.relic && build.relic === rewardPanel.relic.id) return false;
+    const ok = grantRelic(rewardPanel.relic);
+    if (ok) {
+      rewardPanel.relicTaken = true;
+      sfx('menuConfirm');
+    }
+    return ok;
   }
 
   function closeReward() {
@@ -2648,7 +2828,11 @@
       showToast('已装配：' + card.name);
     }
 
-    if (rewardPanel.relic) grantRelic(rewardPanel.relic);
+    // 首次开卡：遗物随改件一起生效；已有遗物时需按 4 主动替换
+    if (rewardPanel.relic && !rewardPanel.relicTaken && !build.relic) {
+      grantRelic(rewardPanel.relic);
+      rewardPanel.relicTaken = true;
+    }
     if (rewardNode) rewardNode.opened = true;
     rewardPanel = null;
     state = 'play';
@@ -2668,6 +2852,39 @@
     sfx('card');
     showToast('回收满格 · 重掷一次');
     return true;
+  }
+
+  // 统一拾取结算（横版与俯视共用）：补给 / 武器 / 整备箱，附带补给亲和脉冲。
+  function collectPickup(it) {
+    it.taken = true;
+    if (it.type === 'ammo') {
+      addWeaponAmmo('shotgun', 8);
+      addWeaponAmmo('rail', 2);
+      addWeaponAmmo('grenade', 2);
+      showToast('拾取：特殊弹药 +8 / 磁轨 +2 / 榴弹 +2');
+      sfx('pickupAmmo');
+    }
+    if (it.type === 'weapon') {
+      if (grantWeapon(it.weapon)) sfx('weaponGet');
+    }
+    if (it.type === 'health') {
+      const gain = healPlayer(2);
+      showToast('拾取：急救喷雾 · 恢复 ' + gain + ' 格');
+      sfx('pickupHealth');
+    }
+    if (it.type === 'cache') {
+      const gain = healPlayer(2);
+      addWeaponAmmo('shotgun', 8);
+      addWeaponAmmo('rail', 2);
+      addWeaponAmmo('grenade', 2);
+      showToast('整备箱：恢复 ' + gain + ' 格 · 弹药补满');
+      sfx('pickupCache');
+    }
+    const pickColor = it.type === 'ammo' ? '#ffe0a8'
+      : it.type === 'cache' ? '#e8843c'
+        : it.type === 'weapon' ? '#9ad8ff' : '#7dffb0';
+    burst(it.x, it.y - 30, pickColor, 12, 160);
+    supplyPulse();
   }
 
   // ---------- 音效（全部程序化合成，不引入素材） ----------
@@ -3001,7 +3218,15 @@
     const topdown = isTopdown();
     const s = topdown ? { x: p.x, y: p.y - p.h * 0.5 } : shoulder();
     const ang = topdown ? topdownAimAngle() : currentAimAngle(s);
-    const cdScale = p.surplus > 0 ? modStat('rollSurplus', 'scale', 0.92) : 1;
+    // 未寄出的信：每缺 1 格生命，射击间隔缩短 7%（最多 -30%）
+    const missingHp = Math.max(0, player.maxHp - player.hp);
+    const letterScale = build.relic === 'unsentLetter' ? Math.max(0.7, 1 - missingHp * 0.07) : 1;
+    const cdScale = (p.surplus > 0 ? modStat('rollSurplus', 'scale', 0.92) : 1) * letterScale;
+    // 双枪节奏：切枪后的前 N 发按倍率增伤
+    const dmgMul = p.qdLeft > 0 ? 1 + (p.qdBonus || 0) : 1;
+    if (p.qdLeft > 0) p.qdLeft -= 1;
+    const echoReady = !!p.echoReady && build.relic === 'echoMag';
+    p.echoReady = false;
     p.muzzle = 0.06;
     p.firePose = 0.16;
 
@@ -3011,7 +3236,7 @@
       bullets.push({
         x: s.x + Math.cos(ang) * 30, y: s.y + Math.sin(ang) * 30,
         vx: Math.cos(ang) * 1280, vy: Math.sin(ang) * 1280,
-        r: 4, life: 1.1, friendly: true, damage: weaponDamage('rifle'),
+        r: 4, life: 1.1, friendly: true, damage: weaponDamage('rifle') * dmgMul,
         grav: 0, color: '#d8fff7', weapon: 'rifle',
       });
       burst(s.x + Math.cos(ang) * 34, s.y + Math.sin(ang) * 34, '#d8fff7', 3, 90);
@@ -3025,7 +3250,7 @@
         bullets.push({
           x: s.x + Math.cos(a) * 28, y: s.y + Math.sin(a) * 28,
           vx: Math.cos(a) * 1080, vy: Math.sin(a) * 1080,
-          r: 3.5, life: 0.42, friendly: true, damage: 1, grav: 0,
+          r: 3.5, life: 0.42, friendly: true, damage: dmgMul, grav: 0,
           color: '#ffe0a8', weapon: 'shotgun',
         });
       }
@@ -3043,7 +3268,7 @@
       bullets.push({
         x: s.x + Math.cos(ang) * 34, y: s.y + Math.sin(ang) * 34,
         vx: Math.cos(ang) * 2100, vy: Math.sin(ang) * 2100,
-        r: 5, life: 0.9, friendly: true, damage: weaponDamage('rail'),
+        r: 5, life: 0.9, friendly: true, damage: weaponDamage('rail') * dmgMul,
         grav: 0, color: '#9ad8ff', weapon: 'rail', pierce: 3,
       });
       burst(s.x + Math.cos(ang) * 38, s.y + Math.sin(ang) * 38, '#9ad8ff', 6, 150);
@@ -3061,7 +3286,7 @@
       bullets.push({
         x: s.x + Math.cos(ang) * 26, y: s.y + Math.sin(ang) * 26,
         vx: Math.cos(ang) * 760, vy: Math.sin(ang) * 760 - 120,
-        r: 7, life: 1.6, friendly: true, damage: weaponDamage('grenade'),
+        r: 7, life: 1.6, friendly: true, damage: weaponDamage('grenade') * dmgMul,
         grav: 900, color: '#ffb066', weapon: 'grenade',
         explode: { radius: 110 + (build.weaponMk.grenade || 1) * 20 },
       });
@@ -3070,6 +3295,18 @@
         weapon = 'rifle';
         showToast('榴弹耗尽，切回步枪');
       }
+    }
+
+    // 回声弹仓：切枪后的下一发追加一枚不耗弹的回声弹（随主弹伤害倍率，不吃弹药）
+    if (echoReady) {
+      p.echoCd = 6;
+      bullets.push({
+        x: s.x + Math.cos(ang) * 26, y: s.y + Math.sin(ang) * 26 + 8,
+        vx: Math.cos(ang) * 1280, vy: Math.sin(ang) * 1280,
+        r: 4, life: 1.0, friendly: true, damage: Math.max(1, weaponDamage(weapon) * dmgMul),
+        grav: 0, color: '#a9eee3', weapon, echo: true,
+      });
+      burst(s.x + Math.cos(ang) * 30, s.y + Math.sin(ang) * 30 + 8, '#a9eee3', 5, 120);
     }
   }
 
@@ -3357,6 +3594,19 @@
     }
 
     if (player.hp <= 0) {
+      // 空白身份牌：每关一次，致命伤害后原地以 2 格生命复起（硬核难度不生效）
+      if (build.relic === 'blankTag' && !blankTagUsed && !isHardcore()) {
+        blankTagUsed = true;
+        player.hp = 2;
+        player.hurtT = 0;
+        player.invuln = 1.8;
+        if (settings.flash) screenFlash = 0.25;
+        shake = Math.max(shake, 10);
+        burst(player.x, player.y - player.h * 0.6, '#57d0c3', 26, 260);
+        sfx('overheat');
+        showToast('空白身份牌：挡下致命伤害 · 原地复起 2 格');
+        return;
+      }
       player.hp = 0;
       if (isHardcore()) lives = Math.max(0, lives - 1);
       state = 'dead';
@@ -3492,6 +3742,7 @@
     p.firePose = Math.max(0, p.firePose - dt);
     p.hurtT = Math.max(0, p.hurtT - dt);
     p.surplus = Math.max(0, p.surplus - dt);
+    p.echoCd = Math.max(0, p.echoCd - dt);
     p.guardWindow = Math.max(0, p.guardWindow - dt);
     p.guardCd = Math.max(0, p.guardCd - dt);
     jumpBuffer = Math.max(0, jumpBuffer - dt);
@@ -3597,36 +3848,7 @@
     // 拾取
     for (const it of pickups) {
       if (it.taken) continue;
-      if (Math.abs(p.x - it.x) < 46 && Math.abs(p.y - it.y) < 100) {
-        it.taken = true;
-        if (it.type === 'ammo') {
-          addWeaponAmmo('shotgun', 8);
-          addWeaponAmmo('rail', 2);
-          addWeaponAmmo('grenade', 2);
-          showToast('拾取：特殊弹药 +8 / 磁轨 +2 / 榴弹 +2');
-          sfx('pickupAmmo');
-        }
-        if (it.type === 'weapon') {
-          if (grantWeapon(it.weapon)) sfx('weaponGet');
-        }
-        if (it.type === 'health') {
-          const gain = healPlayer(2);
-          showToast('拾取：急救喷雾 · 恢复 ' + gain + ' 格');
-          sfx('pickupHealth');
-        }
-        if (it.type === 'cache') {
-          const gain = healPlayer(2);
-          addWeaponAmmo('shotgun', 8);
-          addWeaponAmmo('rail', 2);
-          addWeaponAmmo('grenade', 2);
-          showToast('整备箱：恢复 ' + gain + ' 格 · 弹药补满');
-          sfx('pickupCache');
-        }
-        const pickColor = it.type === 'ammo' ? '#ffe0a8'
-          : it.type === 'cache' ? '#e8843c'
-            : it.type === 'weapon' ? '#9ad8ff' : '#7dffb0';
-        burst(it.x, it.y - 30, pickColor, 12, 160);
-      }
+      if (Math.abs(p.x - it.x) < 46 && Math.abs(p.y - it.y) < 100) collectPickup(it);
     }
 
     updateBeams(dt);
@@ -3774,6 +3996,11 @@
     }
 
     collidePlayerTopdown(dt);
+    // 俯视关拾取：按平面距离结算（此前俯视关的补给拿不到，v0.34 一并补上）
+    for (const it of pickups) {
+      if (it.taken) continue;
+      if (Math.hypot(p.x - it.x, p.y - it.y) < 48) collectPickup(it);
+    }
     updateAimTargetTopdown();
     if (p.x > runFarthest) runFarthest = p.x;
 
@@ -3837,6 +4064,10 @@
   function killEnemy(e, sourceWeapon) {
     if (e.dead) return;
     e.dead = true;
+    if (overloadTarget === e) {
+      overloadTarget = null;
+      overloadHits = 0;
+    }
     sfx('enemyDeath');
     burst(e.x, e.y - e.h / 2, e.type === 'turret' ? '#ff9a6a' : e.type === 'boss' ? '#57d0c3' : '#b7e34a',
       e.type === 'boss' ? 40 : 18, e.type === 'boss' ? 320 : 220);
@@ -3991,11 +4222,31 @@
                 }
               }
             }
+            // 弱点过载：连续命中同一目标累计到阈值后，这一击追加额外伤害
+            let overloaded = false;
+            if (modTier('weakOverload')) {
+              if (overloadTarget !== e) {
+                overloadTarget = e;
+                overloadHits = 0;
+              }
+              overloadHits += 1;
+              const need = modStat('weakOverload', 'need', 6);
+              if (overloadHits >= need) {
+                overloadHits = 0;
+                const bonus = modStat('weakOverload', 'bonus', 2);
+                dmg += bonus;
+                overloaded = true;
+              }
+            }
             e.hp -= dmg;
             e.flash = 0.12;
             consumeHit(b, e);
-            burst(b.x, b.y, '#fff4d0', 4, 120);
+            burst(b.x, b.y, overloaded ? '#ffb066' : '#fff4d0', overloaded ? 10 : 4, overloaded ? 180 : 120);
             sfx(e.type === 'boss' || e.type === 'turret' ? 'hitShell' : 'hitFlesh');
+            if (overloaded) {
+              shake = Math.max(shake, 4);
+              showToast('弱点过载：追加 +' + modStat('weakOverload', 'bonus', 2) + ' 伤害');
+            }
             if (e.hp <= 0) killEnemy(e, b.weapon);
             if (b.explode) explodeAt(b.x, b.y, b.explode);
             if (b.dead) break;
@@ -4514,6 +4765,11 @@
       ctx.font = '700 14px "PingFang SC", sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText('件', rewardNode.x, rewardNode.y - 21);
+      if (near) {
+        ctx.fillStyle = '#ffe0a8';
+        ctx.font = '600 13px "PingFang SC", sans-serif';
+        ctx.fillText('按 E 开启改件容器', rewardNode.x, rewardNode.y - 52);
+      }
     }
 
     // 敌人
@@ -7916,8 +8172,9 @@
       ctx.fillText('改件：0 / ' + MOD_SLOTS, 26, 108);
     }
     if (build.relic) {
+      const rel = relicById(build.relic);
       ctx.fillStyle = '#57d0c3';
-      ctx.fillText('遗物：共生滤芯 · 恢复 +50% · 生命 -1', 26, 126);
+      ctx.fillText('遗物：' + (rel ? rel.name + ' · ' + rel.hud : build.relic), 26, 126);
     }
 
     // 武器槽：已解锁的武器按 K 循环，当前武器高亮。
@@ -8065,6 +8322,11 @@
     };
   }
 
+  // 遗物条：首次开卡显示附带遗物；已有遗物时显示可替换候选，按 4 或点击替换。
+  function relicStripRect() {
+    return { x: W / 2 - 320, y: 552, w: 640, h: 96 };
+  }
+
   function wrapText(text, x, y, maxW, lh) {
     ctx.textAlign = 'left';
     let line = '';
@@ -8143,27 +8405,48 @@
       ctx.fillText(String(i + 1), r.x + r.w - 43, r.y + 38);
     });
 
-    // 遗物：随本次改件一起生效
-    const relicY = 566;
+    // 遗物条：首次开卡随改件附赠；已有遗物时可按 4 替换（只取改件则保留原遗物）
+    const strip = relicStripRect();
+    const relicY = strip.y;
     ctx.textAlign = 'center';
     if (rewardPanel.relic) {
       const relic = rewardPanel.relic;
-      ctx.fillStyle = 'rgba(24,36,32,.96)';
-      rr(W / 2 - 320, relicY, 640, 76, 12);
+      const taken = rewardPanel.relicTaken;
+      const canReplace = !!build.relic && !taken;
+      const autoFirst = !build.relic && !taken;
+      ctx.fillStyle = taken ? 'rgba(18,28,24,.92)' : 'rgba(24,36,32,.96)';
+      rr(strip.x, strip.y, strip.w, strip.h, 12);
       ctx.fill();
-      ctx.strokeStyle = '#57d0c3';
+      ctx.strokeStyle = taken ? 'rgba(87,208,195,.4)' : '#57d0c3';
       ctx.lineWidth = 1.5;
       ctx.stroke();
       ctx.fillStyle = '#a9eee3';
       ctx.font = '600 16px "PingFang SC", sans-serif';
-      ctx.fillText('附带遗物：' + relic.name + ' · ' + relic.effect, W / 2, relicY + 30);
+      ctx.fillText((taken ? '已装备遗物：' : autoFirst ? '附带遗物：' : '可替换遗物：') + relic.name + ' · ' + relic.effect, W / 2, relicY + 28);
       ctx.fillStyle = '#ff9a6a';
       ctx.font = '600 14px "PingFang SC", sans-serif';
-      ctx.fillText('代价：' + relic.cost + '（选取任意改件后同时生效）', W / 2, relicY + 56);
+      if (taken) {
+        ctx.fillText('已装备：' + relic.name + '（' + relic.cost + '）', W / 2, relicY + 54);
+        ctx.fillStyle = '#9faa9f';
+        ctx.font = '600 12px "PingFang SC", sans-serif';
+        ctx.fillText('按 1 / 2 / 3 选取改件完成本次开卡', W / 2, relicY + 78);
+      } else if (canReplace) {
+        const cur = relicById(build.relic);
+        ctx.fillText('代价：' + relic.cost + ' · 按 4 替换当前「' + (cur ? cur.name : '无') + '」', W / 2, relicY + 54);
+        ctx.fillStyle = '#9faa9f';
+        ctx.font = '600 12px "PingFang SC", sans-serif';
+        ctx.fillText('按 4 / 点击此处只更换遗物 · 只选改件则保留原遗物', W / 2, relicY + 78);
+      } else {
+        ctx.fillText('代价：' + relic.cost + '（选取任意改件后同时生效）', W / 2, relicY + 54);
+        ctx.fillStyle = '#9faa9f';
+        ctx.font = '600 12px "PingFang SC", sans-serif';
+        ctx.fillText('也可按 4 先单独装备遗物', W / 2, relicY + 78);
+      }
     } else {
       ctx.fillStyle = '#9faa9f';
       ctx.font = '600 14px "PingFang SC", sans-serif';
-      ctx.fillText('遗物槽已占用：共生滤芯', W / 2, relicY + 36);
+      const cur = relicById(build.relic);
+      ctx.fillText('遗物槽已占用：' + (cur ? cur.name : build.relic || '无'), W / 2, relicY + 36);
     }
 
     ctx.textAlign = 'center';
@@ -8288,7 +8571,7 @@
       ctx.fillRect(W / 2 - lineW / 2, 208, lineW, 2);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.33', W / 2, 238);
+      ctx.fillText('灰盒可玩原型 v0.34', W / 2, 238);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('三年前，一支救援队在禁区失联；白塔封锁了整片区域。', W / 2, 288);
@@ -8770,6 +9053,10 @@
       return;
     }
     if (state === 'reward') {
+      if (rewardPanel.relic && !rewardPanel.relicTaken && pointInRect(p.x, p.y, relicStripRect())) {
+        takeRelic();
+        return;
+      }
       for (let i = 0; i < rewardPanel.cards.length; i += 1) {
         if (pointInRect(p.x, p.y, rewardCardRect(i))) { chooseReward(i); return; }
       }
@@ -8783,10 +9070,11 @@
       return;
     }
 
-    // 改件容器：靠近后点击即可开启（触屏友好）
+    // 改件容器：靠近后点击即可开启（触屏友好，横版与俯视通用）
     if (nearReward()) {
       const sx = rewardNode.x - camera.x;
-      if (Math.abs(p.x - sx) < 70 && p.y > 500) { openReward(); return; }
+      const sy = (rewardNode.y === undefined ? GROUND_Y : rewardNode.y) - (isTopdown() ? camera.y : 0);
+      if (Math.abs(p.x - sx) < 70 && Math.abs(p.y - sy) < 110) { openReward(); return; }
     }
 
     if (IS_TOUCH && p.x < 560 && p.y > 380) {
@@ -8889,6 +9177,7 @@
       if (e.code === 'Digit1' || e.code === 'Numpad1') { chooseReward(0); return; }
       if (e.code === 'Digit2' || e.code === 'Numpad2') { chooseReward(1); return; }
       if (e.code === 'Digit3' || e.code === 'Numpad3') { chooseReward(2); return; }
+      if (e.code === 'Digit4' || e.code === 'Numpad4') { takeRelic(); return; }
       if (e.code === 'KeyT') { rerollReward(); return; }
       return;
     }
@@ -8983,7 +9272,8 @@
     update, updateBullets, updateBeams, updateHazards, updateAimTarget,
     tryJump, roll, cycleStance, applyStance, canFit, shoot, switchWeapon, cycleAimMode, hurtPlayer,
     grantWeapon, weaponName, weaponAmmo, addWeaponAmmo, modTier, explodeAt, killEnemy,
-    openReward, closeReward, chooseReward, rerollReward, healPlayer, dealRewardCards, nearReward,
+    openReward, closeReward, chooseReward, rerollReward, takeRelic, healPlayer, dealRewardCards, nearReward,
+    collectPickup, relicById,
     sfx, toggleMute, resumeAudio,
     openPause, movePause, activatePause, openSettings, moveSettings, adjustSetting, activateSettings,
     settingsValue, volumeGain, shakeOffset, layoutTouch,
@@ -9033,6 +9323,7 @@
     get rewardPanel() { return rewardPanel; },
     get modPool() { return MOD_POOL; },
     get firstRelic() { return FIRST_RELIC; },
+    get relics() { return RELICS; },
     get toastText() { return toastText; },
     get camera() { return camera; },
     get briefingT() { return briefingT; },
