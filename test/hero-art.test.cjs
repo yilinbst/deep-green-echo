@@ -102,3 +102,75 @@ test('无 DOM 时六个 Boss 的动作帧与受击帧绘制不报错', () => {
     assert.doesNotThrow(() => api.drawWorld(), '关卡 ' + (i + 1) + ' Boss 绘制不应依赖位图');
   }
 });
+
+test('射击帧按站 / 跑 / 跳切换，优先级低于受击、翻滚与蹲卧', () => {
+  const api = loadGame();
+  api.resetGame();
+  const p = api.player;
+  Object.assign(p, { vx: 0, onGround: true, stance: 'stand', rollTime: 0, hurtT: 0, firePose: 0 });
+  assert.equal(api.heroFrameName(p), 'stand');
+  p.firePose = 0.1;
+  assert.equal(api.heroFrameName(p), 'fireStand');
+  p.vx = 200;
+  assert.equal(api.heroFrameName(p), 'fireRun');
+  p.vx = 0;
+  p.onGround = false;
+  assert.equal(api.heroFrameName(p), 'fireJump');
+  p.onGround = true;
+  p.stance = 'crouch';
+  assert.equal(api.heroFrameName(p), 'crouch', '蹲伏已有瞄准姿态，不切射击帧');
+  p.stance = 'stand';
+  p.rollTime = 0.2;
+  assert.equal(api.heroFrameName(p), 'roll');
+  p.hurtT = 0.1;
+  assert.equal(api.heroFrameName(p), 'hurt');
+});
+
+test('开火写入射击姿态计时并自动回落，子弹与射速不变', () => {
+  const api = loadGame();
+  api.resetGame();
+  const p = api.player;
+  assert.equal(p.firePose, 0);
+  api.shoot();
+  assert.ok(p.firePose > 0.1 && p.firePose <= 0.16, `firePose=${p.firePose}`);
+  assert.equal(api.bullets.length, 1, '射击帧只是表现层，不额外发弹');
+  for (let i = 0; i < 15; i += 1) api.update(STEP);
+  assert.equal(p.firePose, 0, '射击姿态计时应在 0.16 秒内回落');
+});
+
+test('Boss 逐帧动作键：蓄力 / 出招 / 突进，硬直与待机回退拆件姿态', () => {
+  const api = loadGame();
+  const boss = setupBoss(api);
+  assert.equal(api.bossActionKey(boss, 'xWindup', 'xStrike'), null);
+  boss.action = 'tele';
+  boss.actionT = 0.5;
+  assert.equal(api.bossActionKey(boss, 'xWindup', 'xStrike'), 'xWindup');
+  boss.flash = 0.1;
+  assert.equal(api.bossActionKey(boss, 'xWindup', 'xStrike'), 'xWindup', '受击瞬间保留动作帧键，只换高亮受击帧');
+  boss.flash = 0;
+  boss.action = 'recover';
+  assert.equal(api.bossActionKey(boss, 'xWindup', 'xStrike'), 'xStrike');
+  boss.charging = 0.4;
+  boss.action = 'idle';
+  assert.equal(api.bossActionKey(boss, 'xWindup', 'xStrike'), 'xStrike', '突进中也播出招帧');
+  boss.charging = 0;
+  boss.stagger = 1;
+  boss.action = 'tele';
+  assert.equal(api.bossActionKey(boss, 'xWindup', 'xStrike'), null, '硬直回退拆件姿态');
+});
+
+test('无 DOM 时逐帧动作位图注册表为空，出招突进与受击绘制仍安全', () => {
+  const api = loadGame();
+  for (let i = 0; i < 6; i += 1) {
+    api.resetGame();
+    api.loadLevel(i);
+    api.bossArena.active = true;
+    api.spawnBoss();
+    api.boss.intro = 0;
+    api.boss.action = 'recover';
+    api.boss.charging = 0.4;
+    api.boss.flash = 0.06;
+    assert.doesNotThrow(() => api.drawWorld(), '关卡 ' + (i + 1) + ' Boss 出招帧缺图时应自动回退');
+  }
+  assert.equal(Object.keys(api.bossArt).length, 0);
+});
