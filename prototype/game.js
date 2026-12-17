@@ -1,4 +1,7 @@
-/* 深绿回声 · 灰盒原型 v0.42
+/* 深绿回声 · 灰盒原型 v0.43
+ * v0.43：工程收尾——新增 GitHub Actions CI（语法检查 + 全量回归测试）；素材加载失败自动重试 2 次
+ *        （带防缓存参数，进度只记一次，持续失败才放弃并回退程序化绘制）；注册 Service Worker
+ *        对页面壳与访问过的素材做网络优先 + 离线缓存，首次访问后断网也能进入游戏。
  * v0.42：键位重映射——设置页新增「按键设置」，9 个核心动作（左右移动 / 跳跃 / 翻滚 / 蹲卧 / 射击 / 切枪 /
  *        交互 / 救援信标）支持 Enter 或点击捕获新按键，冲突动作自动互换，系统 / 菜单 / 方向键保留不可绑定，
  *        可一键恢复默认；键位写入存档（旧档缺字段回退默认，非法 / 保留 / 重复项逐项过滤），
@@ -4951,18 +4954,39 @@
   // 终幕插画等真正进入结局再加载。所有请求都计入进度，标题页左下角显示载入进度。
   const assetProgress = { total: 0, done: 0 };
   const requestedAssets = new Set();
+  const IMAGE_RETRIES = 2;   // v0.43：弱网 / 偶发失败时自动重试 2 次（共 3 次请求）
+  let imageRetryCount = 0;
 
   function requestImage(src, onload) {
     if (typeof Image !== 'function' || typeof document === 'undefined') return null;
     if (requestedAssets.has(src)) return null;
     requestedAssets.add(src);
     assetProgress.total += 1;
+    let attempt = 0;
+    let settled = false;
     const img = new Image();
+    const finishFail = () => {
+      if (settled) return;
+      settled = true;
+      assetProgress.done += 1;
+    };
     img.onload = () => {
+      if (settled) return;
+      settled = true;
       assetProgress.done += 1;
       try { onload(img); } catch (err) { /* 忽略单张处理失败，缺图自动回退 */ }
     };
-    img.onerror = () => { assetProgress.done += 1; };
+    img.onerror = () => {
+      if (settled) return;
+      if (attempt < IMAGE_RETRIES) {
+        attempt += 1;
+        imageRetryCount += 1;
+        // 带防缓存参数重试，避免命中上一次的失败响应
+        img.src = src + (src.indexOf('?') >= 0 ? '&' : '?') + 'retry=' + attempt;
+        return;
+      }
+      finishFail();
+    };
     img.src = src;
     return img;
   }
@@ -10005,7 +10029,7 @@
       ctx.fillRect(W / 2 - lineW / 2, 208, lineW, 2);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.42', W / 2, 238);
+      ctx.fillText('灰盒可玩原型 v0.43', W / 2, 238);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('三年前，一支救援队在禁区失联；白塔封锁了整片区域。', W / 2, 288);
@@ -11000,6 +11024,8 @@
     get enemyAttackArt() { return enemyAttackArt; },
     get assetProgress() { return assetProgress; },
     get requestedAssets() { return requestedAssets; },
+    get imageRetries() { return imageRetryCount; },
+    get maxImageRetries() { return IMAGE_RETRIES; },
     ensureSceneArt, ensureBossArt, ensureEnemyArt, ensureEndingArt, ensureLevelArt,
     get enemyAttackCfg() { return ENEMY_ATTACK_CFG; },
     enemyAttackPose,
@@ -11023,5 +11049,12 @@
   ensureTitleArt();
   resetGame({ quiet: true, deferArt: true });
   state = 'title';
+  // v0.43：离线缓存 Service Worker（只在 http / https 下注册；file:// 或无 SW 支持时静默跳过）
+  if (typeof navigator !== 'undefined' && navigator.serviceWorker
+    && typeof location !== 'undefined' && /^https?:$/.test(location.protocol)) {
+    try {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    } catch (err) { /* 忽略注册失败 */ }
+  }
   requestAnimationFrame(frame);
 })();

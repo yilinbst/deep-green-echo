@@ -83,6 +83,8 @@ function loadGame(options = {}) {
     requestAnimationFrame: () => 0,
     cancelAnimationFrame: () => {},
   };
+  // 可选注入伪 Image，用于测试素材加载失败重试；默认不注入以走无 DOM 回退分支。
+  if (options.Image) sandbox.Image = options.Image;
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(GAME_PATH, 'utf8'), sandbox, { filename: GAME_PATH });
   const api = sandbox.window.__DGE__;
