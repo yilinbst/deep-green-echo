@@ -14,6 +14,7 @@ function killBoss(api, boss, damage = 5) {
     r: 4, life: 1, friendly: true, damage, grav: 0, color: '#d8fff7',
   });
   api.updateBullets(STEP);
+  if (api.bossReward) api.chooseBossReward(0);
 }
 
 // ---------- B1：Build 跨关保留 ----------

@@ -13,6 +13,7 @@ function winRun(api) {
     vx: 0, vy: 0, r: 4, life: 1, friendly: true, damage: 1, grav: 0, color: '#d8fff7',
   });
   api.updateBullets(STEP);
+  if (api.bossReward) api.chooseBossReward(0);
   settle(api, 2.2);
 }
 
@@ -65,6 +66,7 @@ test('通关后进入下一关，最后一关回标题', () => {
       vx: 0, vy: 0, r: 4, life: 1, friendly: true, damage: 2, grav: 0, color: '#d8fff7',
     });
     api.updateBullets(STEP);
+    if (api.bossReward) api.chooseBossReward(0);
     settle(api, 2.0);
     assert.equal(api.state, i === last ? 'ending' : 'win', '第 ' + (i + 1) + ' 关应结算');
 

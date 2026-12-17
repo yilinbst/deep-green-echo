@@ -228,6 +228,8 @@ test('击破 Boss 会把当前武器升到 MK II', () => {
     r: 4, life: 1, friendly: true, damage: 5, grav: 0, color: '#fff',
   });
   api.updateBullets(STEP);
+  assert.ok(api.bossReward && api.bossReward.length === 3, '击破 Boss 应弹出三选一强化');
+  api.chooseBossReward(0);
 
   assert.equal(boss.dead, true);
   assert.equal(api.build.weaponMk.shotgun, 2);

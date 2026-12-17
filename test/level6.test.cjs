@@ -82,6 +82,7 @@ test('击破回声领队进入结局页', () => {
     r: 4, life: 1, friendly: true, damage: 3, grav: 0, color: '#fff',
   });
   api.updateBullets(STEP);
+  api.chooseBossReward(0);
   assert.equal(boss.dead, true);
 
   settle(api, 2.2);

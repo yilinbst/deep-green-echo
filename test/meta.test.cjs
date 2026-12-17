@@ -57,6 +57,7 @@ test('不断点通关会解锁成就并写入每关最佳成绩', () => {
     r: 4, life: 1, friendly: true, damage: 5, grav: 0, color: '#fff',
   });
   api.updateBullets(STEP);
+  if (api.bossReward) api.chooseBossReward(0);
   settle(api, 2.2);
   assert.equal(api.state, 'win');
   assert.equal(api.achievementState.firstBlood, true, '击破 Boss 应解锁第一次回响');

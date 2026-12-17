@@ -1,4 +1,7 @@
-/* 深绿回声 · 灰盒原型 v0.47
+/* 深绿回声 · 灰盒原型 v0.48
+ * v0.48：击破 Boss 武器升级三选一——不再直接把当前武器升 1 级，改为弹出三张候选卡片（当前武器 / 其余已解锁
+ *        武器升级 / 满级转补给与护盾涂层兜底），面板期间冻结玩法与通关倒计时；可用 1/2/3、←→ + Enter 或点击选择，
+ *        选完应用强化并开始 1.8 秒通关倒计时；重开清空候选。
  * v0.47：Boss 专属招式姿态差异——六台 Boss 共 25 种招式在共用的蓄力 / 出招帧上叠加各自的倾角 / 位移 / 缩放
  *        （低扫下沉后仰、高扫上挑、砸地压缩、横扫侧倾、冲刺前探、脉冲偏转等），让同一台 Boss 的不同招式
  *        在动作帧上也能区分；蓄力 / 出招 / 受击帧、预警带与判定完全不变。
@@ -796,6 +799,8 @@
   let hazards = [];
   let platformShake = 0;
   let winTimer = 0;
+  let bossReward = null;      // v0.48 击破 Boss 后的武器升级三选一候选
+  let bossRewardIndex = 0;
   let deaths = 0;
   let hintsShown = {};
   function makeBuild() {
@@ -1856,6 +1861,8 @@
     overloadHits = 0;
     blankTagUsed = false;
     winTimer = 0;
+    bossReward = null;
+    bossRewardIndex = 0;
     deaths = 0;
     hintsShown = {};
     camera.x = 0;
@@ -3088,6 +3095,58 @@
     return Math.hypot(player.x - rewardNode.x, py - ry) < 86;
   }
 
+  // v0.48 击破 Boss 武器升级三选一：当前武器 / 其余已解锁武器 / 补给兜底，最多三张。
+  function buildBossRewardOptions() {
+    const mkName = lv => ['I', 'II', 'III'][clamp(lv - 1, 0, 2)];
+    const upgradeOpt = w => {
+      const before = build.weaponMk[w] || 1;
+      if (before >= 3) {
+        return { kind: 'supply', label: weaponName(w), desc: '已满 MK III · 改为战术补给（回血 2 · 护盾 +1）' };
+      }
+      return { kind: 'upgrade', weapon: w, label: weaponName(w), desc: 'MK ' + mkName(before) + ' → MK ' + mkName(before + 1) };
+    };
+    const opts = [upgradeOpt(weapon)];
+    for (const w of build.ownedWeapons) {
+      if (w !== weapon && opts.length < 3) opts.push(upgradeOpt(w));
+    }
+    const extras = [
+      { kind: 'supply', label: '战术补给', desc: '生命回满 · 护盾 +1' },
+      { kind: 'shield', label: '护盾涂层 ×2', desc: '护盾 +2（上限 3 层）' },
+    ];
+    for (const ex of extras) {
+      if (opts.length < 3) opts.push(ex);
+    }
+    return opts.slice(0, 3);
+  }
+
+  function bossRewardCardRect(i) {
+    return { x: W / 2 - 420 + i * 290, y: 236, w: 270, h: 232 };
+  }
+
+  function chooseBossReward(index) {
+    if (!bossReward || !bossReward[index]) return false;
+    const opt = bossReward[index];
+    let msg = '';
+    if (opt.kind === 'upgrade' && opt.weapon) {
+      const before = build.weaponMk[opt.weapon] || 1;
+      build.weaponMk[opt.weapon] = Math.min(3, before + 1);
+      msg = currentLevel().bossName + ' 已沉默 · ' + weaponName(opt.weapon) + ' ' + mkTag(opt.weapon);
+    } else if (opt.kind === 'shield') {
+      player.shield = Math.min(3, (player.shield || 0) + 2);
+      msg = currentLevel().bossName + ' 已沉默 · 护盾涂层 +2';
+    } else {
+      player.hp = Math.min(player.maxHp, player.hp + 2);
+      player.shield = Math.min(3, (player.shield || 0) + 1);
+      msg = currentLevel().bossName + ' 已沉默 · 战术补给';
+    }
+    bossReward = null;
+    bossRewardIndex = 0;
+    winTimer = 1.8;
+    showToast(msg);
+    sfx('menuConfirm');
+    return true;
+  }
+
   function openReward() {
     if (state !== 'play' || !nearReward()) return false;
     const offers = nextRelicOffers();
@@ -4208,6 +4267,11 @@
       return;
     }
     if (state !== 'play') return;
+    if (bossReward) {
+      // 三选一面板期间冻结玩法与通关倒计时，只让粒子 / 过载演出播完
+      updateParticles(dt);
+      return;
+    }
 
     const p = player;
     if (p.x > runFarthest) runFarthest = p.x;
@@ -4648,10 +4712,10 @@
       beams = [];
       hazards = [];
       for (const m of enemies) if (m.minion) m.dead = true;
-      const before = build.weaponMk[weapon] || 1;
-      build.weaponMk[weapon] = Math.min(3, before + 1);
-      winTimer = 1.8;
-      showToast(currentLevel().bossName + ' 已沉默 · ' + weaponName(weapon) + mkTag(weapon));
+      // v0.48：击破 Boss 不再直接升级当前武器，改为三选一强化面板，选完才开始通关倒计时
+      bossReward = buildBossRewardOptions();
+      bossRewardIndex = 0;
+      showToast(currentLevel().bossName + ' 已沉默 · 选择一项强化');
       unlockAchievement('firstBlood');
       if (bossFightHits === 0) unlockAchievement('flawlessBoss');
     }
@@ -10080,7 +10144,53 @@
     ctx.fillRect(0, H - 220, W, 220);
   }
 
+  function drawBossRewardPanel() {
+    ctx.fillStyle = 'rgba(6,10,8,.78)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#e9e5d9';
+    ctx.font = '700 34px "PingFang SC", sans-serif';
+    ctx.fillText('击破奖励 · 三选一', W / 2, 128);
+    ctx.fillStyle = '#9faa9f';
+    ctx.font = '14px "PingFang SC", sans-serif';
+    ctx.fillText('按 1 / 2 / 3，或 ← → 选择 · Enter 确认 · 也可直接点击卡片', W / 2, 164);
+    ctx.fillStyle = '#ffb066';
+    ctx.font = '600 15px "PingFang SC", sans-serif';
+    ctx.fillText(currentLevel().bossName + ' 已沉默', W / 2, 198);
+    const colors = ['#57d0c3', '#ffb066', '#a9eee3'];
+    for (let i = 0; i < bossReward.length; i += 1) {
+      const r = bossRewardCardRect(i);
+      const opt = bossReward[i];
+      const on = i === bossRewardIndex;
+      ctx.fillStyle = on ? 'rgba(28,44,38,.96)' : 'rgba(16,24,21,.92)';
+      rr(r.x, r.y, r.w, r.h, 14);
+      ctx.fill();
+      ctx.strokeStyle = on ? colors[i % colors.length] : 'rgba(159,170,159,.32)';
+      ctx.lineWidth = on ? 2.5 : 1.4;
+      ctx.stroke();
+      ctx.fillStyle = colors[i % colors.length];
+      ctx.font = '700 13px "PingFang SC", sans-serif';
+      ctx.fillText('选项 ' + (i + 1), r.x + r.w / 2, r.y + 34);
+      ctx.fillStyle = '#f2efe4';
+      ctx.font = '700 22px "PingFang SC", sans-serif';
+      ctx.fillText(opt.label, r.x + r.w / 2, r.y + 96);
+      ctx.fillStyle = on ? '#ffe0a8' : '#9faa9f';
+      ctx.font = '600 15px "PingFang SC", sans-serif';
+      const desc = opt.desc || '';
+      if (desc.length > 14) {
+        ctx.fillText(desc.slice(0, 14), r.x + r.w / 2, r.y + 140);
+        ctx.fillText(desc.slice(14), r.x + r.w / 2, r.y + 166);
+      } else {
+        ctx.fillText(desc, r.x + r.w / 2, r.y + 148);
+      }
+    }
+  }
+
   function drawOverlay() {
+    if (state === 'play' && bossReward) {
+      drawBossRewardPanel();
+      return;
+    }
     if (state === 'archive') {
       ctx.fillStyle = '#07100d';
       ctx.fillRect(0, 0, W, H);
@@ -10159,7 +10269,7 @@
       ctx.fillRect(W / 2 - lineW / 2, 208, lineW, 2);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.47', W / 2, 238);
+      ctx.fillText('灰盒可玩原型 v0.48', W / 2, 238);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('三年前，一支救援队在禁区失联；白塔封锁了整片区域。', W / 2, 288);
@@ -10693,6 +10803,16 @@
     resumeAudio();
     const p = toGame(e);
 
+    if (state === 'play' && bossReward) {
+      for (let i = 0; i < bossReward.length; i += 1) {
+        if (pointInRect(p.x, p.y, bossRewardCardRect(i))) {
+          chooseBossReward(i);
+          return;
+        }
+      }
+      return;
+    }
+
     if (state === 'title') {
       if (pointInRect(p.x, p.y, archiveLinkRect())) {
         state = 'archive';
@@ -10896,6 +11016,17 @@
       if (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space') { activateKeyItem(); return; }
       return;
     }
+    if (state === 'play' && bossReward) {
+      if (!e.repeat) {
+        if (e.code === 'Digit1' || e.code === 'Numpad1') chooseBossReward(0);
+        else if (e.code === 'Digit2' || e.code === 'Numpad2') chooseBossReward(1);
+        else if (e.code === 'Digit3' || e.code === 'Numpad3') chooseBossReward(2);
+        else if (e.code === 'ArrowLeft' || e.code === 'KeyA') { bossRewardIndex = (bossRewardIndex + bossReward.length - 1) % bossReward.length; sfx('menuMove'); }
+        else if (e.code === 'ArrowRight' || e.code === 'KeyD') { bossRewardIndex = (bossRewardIndex + 1) % bossReward.length; sfx('menuMove'); }
+        else if (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space' || e.code === 'KeyE') chooseBossReward(bossRewardIndex);
+      }
+      return;
+    }
     if (startFromTitle()) return;
     if (e.code === 'KeyM' && !e.repeat) { toggleMute(); return; }
     // A/B 对照：Y 在“位图立绘”和“程序化剪影”之间切换主角画法
@@ -11082,6 +11213,9 @@
     get platforms() { return platforms; },
     get blocks() { return blocks; },
     get winTimer() { return winTimer; },
+    get bossReward() { return bossReward; },
+    get bossRewardIndex() { return bossRewardIndex; },
+    chooseBossReward, bossRewardCardRect, buildBossRewardOptions,
     get cinema() { return cinema; },
     get letterbox() { return letterbox; },
     get endingT() { return endingT; },

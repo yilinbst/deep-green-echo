@@ -27,11 +27,13 @@ test('击杀 Boss 会清理残留危险、标记通关并进入结算', () => {
     vx: 0, vy: 0, r: 4, life: 1, friendly: true, damage: 1, grav: 0, color: '#d8fff7',
   });
   api.updateBullets(STEP);
+  assert.ok(api.bossReward, '击破 Boss 应先弹出三选一强化');
+  api.chooseBossReward(0);
 
   assert.equal(boss.dead, true);
   assert.equal(api.bossArena.cleared, true);
   assert.equal(api.hazards.length, 0, 'Boss 死亡应清空 hazard');
-  assert.ok(api.winTimer > 0, '应开始通关计时');
+  assert.ok(api.winTimer > 0, '选完奖励后应开始通关计时');
 
   for (let i = 0; i < 120; i += 1) api.update(STEP);
   assert.equal(api.state, 'win');

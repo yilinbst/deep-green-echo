@@ -184,6 +184,7 @@ test('击杀铁啮进入结算，通关后推进到第三关', () => {
     vx: 0, vy: 0, r: 4, life: 1, friendly: true, damage: 2, grav: 0, color: '#d8fff7',
   });
   api.updateBullets(STEP);
+  api.chooseBossReward(0);
 
   assert.equal(boss.dead, true);
   assert.equal(api.bossArena.cleared, true);
