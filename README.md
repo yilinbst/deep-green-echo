@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-- 第一关灰盒段落 **v0.55**：跑图、双检查点、Boss 前整备、两阶段 Boss、通关结算
+- 第一关灰盒段落 **v0.56**：跑图、双检查点、Boss 前整备、两阶段 Boss、通关结算
 - 第二关「积水运输线」：独立地形与敌人配置，Boss 为**隧道掘进机「铁啮」**（钻头突进 + 落石，两阶段）；加入**移动平台**与**升降水位**（涨潮减速掉血）；通关后点击 / `Enter` 进入下一关，最后一关结束回标题
 - 第三关「无声研究所」：**固定激光栅栏**、**悬浮警戒球**、**可破坏孢子囊**、改造研究员与链接细胞；Boss 为**多臂实验体**（双臂护甲 → 破防）
 - 第四关「白塔中枢」：**扫描警报光幕**、**持盾安保**（正面来弹只掉 1 点，绕后或高处射击吃满伤害）、**狙击无人机**（1.1 秒预警 + 高速重弹）；Boss 为**双机护卫「门神」**
@@ -35,6 +35,7 @@
 - **表现层统一（v0.53）**：`drawInkPart` 统一程序化部件质感（墨线描边 + 受光渐变 + 裁剪高光 + 状态裂纹 / 过热余烬），接入铁啮钻头 / 安装座、门神底座与核心柱、回响救援机底座；多臂断臂补撕裂残端与跳动火花；六台 Boss 核心随残血 / 阶段长出裂纹并在过热窗口泛光；普通敌人受击追加 0.04 秒 hit-stop 姿态定格与朝弹道方向的后挫（只影响表现，判定与数值不变）
 - **工程收尾（v0.54）**：三张剧情插画合并为 `atlas-story.webp`（1280×2160，按需切片，单图回退）；Service Worker 激活时按当前版本缓存名清理旧壳缓存；新增 `package.json` 零依赖脚本（`check` / `test` / `snapshots:update`）；五幕绘制调用日志视觉快照 `test/golden/render-snapshots.json`；CI 扩为 Node 20 / 22 矩阵
 - **全招式与分武器整帧（v0.55）**：六台 Boss 剩余 16 招补齐专属蓄力 / 出招整帧 32 张，22 种招式全部不再共用动作帧；主角霰弹 / 磁轨 / 榴弹补全跑 A/B、跳、蹲、卧、翻滚与对应射击整帧 30 张（3 张 1920×1920 武器动作图集按需加载），三把武器全姿态直接换整帧，步枪仍用通用帧 + 程序化枪形；图集重打包为 13 张 / `ATLAS_MAP` 149 条
+- **真实浏览器 E2E 与移动端性能基准（v0.56）**：新增零依赖 CDP 驱动 `scripts/browser-driver.cjs`（`--remote-debugging-pipe` 控制本机 Chrome / Chromium / Edge，不引入 playwright）；`npm run e2e` 跑 7 个真实浏览器场景（标题加载 / Enter 开局 / 真实键盘操作 / 切枪按需图集 / 六关 Boss 整帧 / 暂停恢复 / 画布非空），产出截图与 JSON 报告；`npm run perf` 以 844×390@2x + 4 倍 CPU 降速跑移动端基准（首屏约 8 请求 / 1.4 MB，跑射约 59 FPS、Boss 战 60 FPS、P95 约 16.8 ms）；CI 新增 `e2e` job 并上传产物
 - 新增 **localStorage 存档**：设置、静音、最远进度与通关 / 最佳用时 / 累计倒地统计，标题页展示
 - **成就与记录**：八项成就、每关最佳用时与通关次数，标题页显示成就进度；**中途续关**从最近点亮的检查点继续，Build 与用时一起带回来
 - 新增**硬核难度**：一击倒地、共 3 命，命数耗尽进入结算页；检查点重生保留剩余命数
@@ -48,7 +49,7 @@
 - **Boss 专属招式姿态差异（v0.47）**：六台 Boss 共 22 种招式在共用蓄力 / 出招帧上叠加各自倾角 / 位移 / 缩放（低扫高扫、砸地横扫、冲刺齐射等一眼可辨）；v0.55 补齐专属整帧后仍作为整帧缺图回退时的差异层保留
 - **WebP 资产瘦身（v0.45）**：全部位图由 JPEG 转为 WebP（尺寸不变），素材总体积 6.9 MB → 2.9 MB，首屏 18 张约 514 KB；v0.46 新增两张回声领队整帧后共 67 张 WebP；按需加载、洋红抠底与缺图回退不变
 - **工程收尾（v0.43）**：GitHub Actions CI（语法检查 + 全量回归测试）、素材加载失败自动重试 2 次、Service Worker 离线缓存（断网也能进入标题页）
-- 回归测试 265 条：`node --test test/`（也可 `npm test`；语法检查 `npm run check`；刷新视觉快照 `npm run snapshots:update`）
+- 回归测试 270 条：`node --test test/`（也可 `npm test`；语法检查 `npm run check`；刷新视觉快照 `npm run snapshots:update`；真实浏览器 E2E `npm run e2e`；移动端性能基准 `npm run perf`）
 - 游戏设计与资产审核稿 **v0.4**
 - 正式厚涂美术尚未开始，仓库内概念图只用于方向探索
 
@@ -325,9 +326,9 @@ v0.51 起提供 `manifest.webmanifest` 与 192 / 512 图标，在手机浏览器
 
 **回退与验证**
 
-- 图片缺失、加载失败或 Node 测试环境没有 DOM 时，全部退回程序化远景与剪影；回归测试 265 条全绿，浏览器零报错。
+- 图片缺失、加载失败或 Node 测试环境没有 DOM 时，全部退回程序化远景与剪影；回归测试 270 条全绿，浏览器零报错。
 
-**还没做到位（截至 v0.55）**
+**还没做到位（截至 v0.56）**
 
 - 回响救援机的底座、铁啮的钻头、多臂的核心孔、门神的换边提示、孵化心与领队的核心仍是程序化绘制；v0.53 已统一墨线部件与状态裂纹 / 过热，但放大看仍能看出与位图的质感差；
 - 六台 Boss 共 22 种独立招式，v0.52 / v0.55 已补齐全部 22 招专属蓄力 / 出招整帧（44 张）；姿态变换表（v0.47）继续保留，作为整帧缺图回退时的差异层；
@@ -335,7 +336,7 @@ v0.51 起提供 `manifest.webmanifest` 与 192 / 512 图标，在手机浏览器
 - 敌人已有立绘 / 攻击帧与 8 张倒地帧（v0.52），但移动、受击、攻击没有逐帧动画（靠缩放、摇摆与高亮帧）；
 - 主角已有 13 张通用帧 + 霰弹 / 磁轨 / 榴弹全 12 姿态分武器整帧 36 张（v0.52 站 / 射 6 张 + v0.55 其余 30 张）；步枪没有分武器整帧，仍用通用帧 + 程序化枪形叠加，三把武器的受击帧也共用通用帧；
 - 触觉反馈依赖 `navigator.vibrate`，iOS Safari 上无震动；PWA 只提供 manifest / 图标 / 壳缓存，未做全素材离线预缓存与安装引导；手柄键位页只列出 8 个动作，摇杆死区与索敌仍是固定逻辑；
-- 图集已覆盖主角 49 帧 / 头像 4 张 / 敌人 24 帧 / 六台 Boss 69 帧 / 三张剧情插画（v0.49–v0.55），共 13 张图集 / 149 条映射；背景与单图回退仍为独立请求；CI 已有 Node 侧绘制调用日志视觉快照，但真实浏览器 E2E / 截图回归仍未进入 CI；
+- 图集已覆盖主角 49 帧 / 头像 4 张 / 敌人 24 帧 / 六台 Boss 69 帧 / 三张剧情插画（v0.49–v0.55），共 13 张图集 / 149 条映射；背景与单图回退仍为独立请求；v0.56 起 CI 已包含真实浏览器 E2E（7 场景）与移动端性能基准（截图 + JSON 报告作为 CI 产物上传），但跨平台像素级截图对比与真机实测尚未做；
 - 正式手绘厚涂美术与正式音效 / 配乐素材尚未开始，当前是 AI 位图 + 程序化混合方案，音频全部由 WebAudio 合成；
 - 存档 / 数值 / 六关内容 / Build / 成就 / 续关 / 档案 / 特殊事件 / 救援信标 / 武器升级三选一均已收口，没有挑战 / 无尽 / 每日等额外模式（GDD 明确首版不做）。
 
@@ -1028,6 +1029,37 @@ v0.51 起提供 `manifest.webmanifest` 与 192 / 512 图标，在手机浏览器
 
 测试新增 3 条（共 265 条）：Boss 全 22 招整帧映射 / 标定 / 32 张单图尺寸与图集矩形、22 招缺图回退通用帧与硬直 / 待机返回 null、主角 30 张新帧入 3 张武器图集与按需加载入口。
 
+## 真实浏览器 E2E 与移动端性能基准（v0.56）
+
+**零依赖 CDP 驱动（scripts/browser-driver.cjs）**
+
+- 直接通过 Chrome DevTools Protocol 的 `--remote-debugging-pipe`（fd 3 读命令 / fd 4 写响应、`\0` 分隔 JSON）控制本机 Chrome / Chromium / Edge，不引入 playwright / puppeteer，`package.json` 继续保持零外部依赖；
+- 浏览器探测顺序：`CHROME_PATH` 环境变量 → 系统 Chrome / Chromium / Edge（macOS / Linux / Windows 候选路径）→ Playwright 缓存里的 Chrome for Testing；找不到时脚本打印 `SKIP` 退出 0，`--require-browser` 下在 CI 直接失败；
+- 内置极简静态服务（仅监听 127.0.0.1 随机端口，禁止越出 `prototype/` 的路径穿越），页面封装 `evaluate / waitFor / keyDown / keyUp / press / screenshot / setViewport / setCpuThrottle / setTouchEnabled / metrics`，同时收集 `Runtime.exceptionThrown`、`console.error`、`Log` 错误、HTTP ≥ 400 与加载失败；
+- 开启 `Emulation.setFocusEmulationEnabled`：无头模式派发 Shift 等修饰键会触发一次 `window.blur` / `visibilitychange(hidden)` 让 rAF 冻结，焦点模拟让页面始终处于前台，避免把浏览器环境差异误判成游戏问题。
+
+**真实浏览器 E2E（npm run e2e，共 7 个场景）**
+
+- `title-load`：版本号与 `GAME_VERSION` 一致、首屏只请求 8 个资源（`atlas-hero` / `atlas-portrait` / `atlas-story` 等），不提前拉取 Boss / 敌人 / 武器动作图集；采样画布像素（量化色数与亮度标准差）确认画面非空白；
+- `title-enter`：真实 `Enter` 键从标题进入第一关；
+- `keyboard-controls`：真实键盘事件驱动——按住 `D` 右移 144 px、`Space` 起跳（vy 约 -747）、`S` 循环 站 → 蹲 → 卧 → 站、按住 `J` 发射己方子弹、`Shift` 翻滚；
+- `weapon-switch-lazy`：获得霰弹后按需请求 `atlas-hero-shotgun.webp`，`K` 键在 霰弹 ↔ 步枪 间循环切换，跑 / 射 / 卧射整帧全部命中；
+- `six-levels-boss-frames`：六关依次 `loadLevel + spawnBoss`，六台 Boss 共 22 招 44 张蓄力 / 出招整帧全部加载并命中，待机返回 `null`；第一关 Boss 实战截图确认 `resonatorLowWindup` 真的画在画面里；
+- `pause-resume`：`P` 打开暂停菜单、`Enter` 选择「继续」恢复；
+- `battle-canvas-nonblank`：战斗画面像素统计（量化色数 200+、亮度标准差 80+）。
+- 产物写入 `test/e2e/artifacts/`（已加入 `.gitignore`）：4 张场景截图与 `e2e-report.json`（各场景耗时、详情、请求白名单、报错列表）；任一场景失败或控制台 / 网络出现 1 条报错即退出 1。
+
+**移动端性能基准（npm run perf）**
+
+- 档位：844×390 横屏、DPR 2、触摸启用、`Emulation.setCPUThrottlingRate(4)` 模拟中端手机 CPU；流程为「标题加载 → 第一关按住 D+J 跑射 3 秒 → 第一关 Boss 战开火 4 秒」，用页面内 rAF 采样帧间隔并用 `PerformanceObserver('longtask')` 记录长任务；
+- 本机实测（Edge 159 / Chromium，4x 降速）：标题首屏 **8 个请求 / 约 1.4 MB / DCL < 200 ms / JS 堆约 6 MB**；第一关跑射 **约 59 FPS、平均 17 ms、P95 16.7 ms**；Boss 战 **60 FPS、平均 16.67 ms、P95 16.7 ms**；
+- 门槛（可用 `PERF_MIN_FPS` / `PERF_MAX_P95` 覆盖）：首屏请求 ≤ 14、传输体积 ≤ 2.5 MB、DCL ≤ 4000 ms，两段实测帧率 ≥ 24 FPS 且 P95 ≤ 65 ms；报告写入 `test/e2e/artifacts/perf-report.json`。
+
+**CI 与测试**
+
+- `.github/workflows/ci.yml` 新增 `e2e` job（ubuntu-latest + Node 22.x，系统自带 Chrome）：先 `npm run e2e -- --require-browser` 再 `npm run perf -- --require-browser`，并用 `actions/upload-artifact@v4` 上传 `test/e2e/artifacts/`；原 Node 20 / 22 矩阵 job 保留不变；
+- 测试新增 5 条（共 270 条）：驱动探测 / 静态服务与路径穿越防护 / 零依赖、`e2e` / `perf` 脚本接线与语法、E2E 场景表与 `BOSS_MOVE_ART` 22 招一致性、性能基准档位 / Long Task / 门槛配置、CI e2e job 与产物目录忽略。
+
 ## 手机与画面适配
 
 - 竖屏 + 触屏会显示「请把手机横过来」提示，横屏后自动铺满；
@@ -1143,9 +1175,11 @@ v0.19 补了 Boss 登场咆哮、通关胜利、硬核失败、只剩一格血�
 ```bash
 node --check prototype/game.js
 node --test test/
+npm run e2e     # 真实浏览器 E2E（本机需 Chrome / Chromium / Edge，或 CHROME_PATH）
+npm run perf    # 移动端性能基准（844×390@2x + 4x CPU 降速）
 ```
 
-测试通过 `window.__DGE__` 调试导出直接驱动游戏逻辑，覆盖物理与动作、Boss 状态机、危险判定、流程与重生、改件规则、音效合成与渲染文字，以及新增的暂停 / 设置、存档、硬核难度、手柄映射、粒子与子弹上限、关卡数据自检。
+测试通过 `window.__DGE__` 调试导出直接驱动游戏逻辑，覆盖物理与动作、Boss 状态机、危险判定、流程与重生、改件规则、音效合成与渲染文字，以及新增的暂停 / 设置、存档、硬核难度、手柄映射、粒子与子弹上限、关卡数据自检；v0.56 起另有真实浏览器 E2E 与移动端性能基准，截图与 JSON 报告输出到 `test/e2e/artifacts/`（不入库）。
 
 浏览器实机走查（v0.17）：标题页、六关加载、俯视关操作与两个新 Boss 均无控制台报错；走查发现地面与背景明暗层次不足，已把场地方块改为「顶面受光 + 底部压暗」的渐变。
 

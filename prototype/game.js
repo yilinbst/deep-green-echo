@@ -1,4 +1,8 @@
-/* 深绿回声 · 灰盒原型 v0.55
+/* 深绿回声 · 灰盒原型 v0.56
+ * v0.56：工程验收——零依赖真实浏览器驱动 scripts/browser-driver.cjs（CDP --remote-debugging-pipe 控制本机
+ *        Chrome / Chromium / Edge）；scripts/e2e.cjs 覆盖标题加载、真实键盘操作、切枪按需图集、六关 Boss 整帧、
+ *        暂停恢复与画布非空 7 个场景并产出截图 / JSON 报告；scripts/perf-bench.cjs 以 844×390@2x + 4 倍 CPU 降速
+ *        跑移动端性能基准（首屏请求 / 体积、跑射与 Boss 战帧率 / P95 / Long Task）；CI 新增 e2e job 并上传产物。
  * v0.55：全招式与分武器整帧——六台 Boss 剩余 16 招补齐专属蓄力 / 出招整帧（32 张），至此 22 种独立招式
  *        全部不再共用动作帧；主角霰弹 / 磁轨 / 榴弹补全跑 A/B、跳跃、蹲伏、卧倒、翻滚与对应射击帧
  *        （30 张，分别打入 3 张按需加载的武器动作图集），非步枪武器全姿态直接换整帧，不再叠程序化枪形；
@@ -159,7 +163,7 @@
 (() => {
   'use strict';
 
-  const GAME_VERSION = 'v0.55';
+  const GAME_VERSION = 'v0.56';
   const canvas = document.getElementById('game');
   const ctx = canvas.getContext('2d');
   const W = 1280;

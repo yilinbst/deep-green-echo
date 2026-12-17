@@ -21,3 +21,22 @@ jobs:
         run: npm run check
       - name: Run regression tests
         run: npm test
+
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+      - name: Real browser E2E (Chromium via CDP, zero deps)
+        run: npm run e2e -- --require-browser
+      - name: Mobile performance benchmark
+        run: npm run perf -- --require-browser
+      - name: Upload E2E artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-artifacts
+          path: test/e2e/artifacts/
+          if-no-files-found: ignore

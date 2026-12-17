@@ -5,3 +5,4 @@ build/
 library/
 temp/
 local/
+test/e2e/artifacts/

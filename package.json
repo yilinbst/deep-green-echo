@@ -1,11 +1,13 @@
 {
   "name": "deep-green-echo",
-  "version": "0.55.0",
+  "version": "0.56.0",
   "private": true,
   "description": "深绿回声 / Deep Green Echo —— 无构建步骤的横版动作射击灰盒原型",
   "scripts": {
     "check": "node --check prototype/game.js",
     "test": "node --test test/",
-    "snapshots:update": "node scripts/update-render-snapshots.cjs"
+    "snapshots:update": "node scripts/update-render-snapshots.cjs",
+    "e2e": "node scripts/e2e.cjs",
+    "perf": "node scripts/perf-bench.cjs"
   }
 }
