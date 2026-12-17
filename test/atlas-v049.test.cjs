@@ -9,22 +9,25 @@ const { loadGame } = require('./harness.cjs');
 
 const ASSETS = path.join(__dirname, '..', 'prototype', 'assets');
 
-test('图集映射覆盖 87 张素材，矩形落在对应图集尺寸内且文件齐全', () => {
+test('图集映射覆盖 149 张素材，矩形落在对应图集尺寸内且文件齐全', () => {
   const api = loadGame();
   const map = api.atlasMap;
   const keys = Object.keys(map);
-  assert.equal(keys.length, 87, '应映射 87 张素材（19 主角 + 4 头像 + 24 敌人 + 37 Boss + 3 剧情）：' + keys.length);
+  assert.equal(keys.length, 149, '应映射 149 张素材（49 主角 + 4 头像 + 24 敌人 + 69 Boss + 3 剧情）：' + keys.length);
   const sheets = new Map([
     ['assets/atlas-hero.webp', [1920, 3200]],
     ['assets/atlas-portrait.webp', [640, 640]],
     ['assets/atlas-enemy.webp', [2048, 3072]],
-    ['assets/atlas-boss-resonator.webp', [2560, 1280]],
-    ['assets/atlas-boss-ironchew.webp', [1920, 1120]],
-    ['assets/atlas-boss-multiarm.webp', [1920, 1280]],
-    ['assets/atlas-boss-gatekeeper.webp', [1920, 1120]],
-    ['assets/atlas-boss-hatchery.webp', [1920, 1280]],
-    ['assets/atlas-boss-echo.webp', [1920, 1280]],
+    ['assets/atlas-boss-resonator.webp', [2560, 3200]],
+    ['assets/atlas-boss-ironchew.webp', [1920, 1600]],
+    ['assets/atlas-boss-multiarm.webp', [1920, 2560]],
+    ['assets/atlas-boss-gatekeeper.webp', [1920, 2080]],
+    ['assets/atlas-boss-hatchery.webp', [1920, 1920]],
+    ['assets/atlas-boss-echo.webp', [1920, 2560]],
     ['assets/atlas-story.webp', [1280, 2160]],
+    ['assets/atlas-hero-shotgun.webp', [1920, 1920]],
+    ['assets/atlas-hero-rail.webp', [1920, 1920]],
+    ['assets/atlas-hero-grenade.webp', [1920, 1920]],
   ]);
   let total = 0;
   for (const [src, region] of Object.entries(map)) {
@@ -39,12 +42,12 @@ test('图集映射覆盖 87 张素材，矩形落在对应图集尺寸内且文�
     const full = path.join(__dirname, '..', 'prototype', atlas);
     assert.ok(fs.existsSync(full), '缺少图集：' + atlas);
     const size = fs.statSync(full).size;
-    assert.ok(size > 20 * 1024 && size < 520 * 1024, atlas + ' 体积应受控，当前 ' + Math.round(size / 1024) + ' KB');
+    assert.ok(size > 20 * 1024 && size < 700 * 1024, atlas + ' 体积应受控，当前 ' + Math.round(size / 1024) + ' KB');
     if (!atlas.includes('boss-')) total += size;
   }
-  assert.ok(total < 1500 * 1024, '非 Boss 图集合计应小于 1500 KB，当前 ' + Math.round(total / 1024) + ' KB');
-  // 覆盖主角 19 帧（13 通用 + 6 分武器）、头像 4 张、敌人 24 张（16 立绘 / 攻击 + 8 倒地）、剧情 3 张
-  assert.equal(keys.filter(k => k.includes('/hero-')).length, 19);
+  assert.ok(total < 2200 * 1024, '非 Boss 图集合计应小于 2200 KB，当前 ' + Math.round(total / 1024) + ' KB');
+  // 覆盖主角 49 帧（13 通用 + 6 站射 + 30 动作）、头像 4 张、敌人 24 张、剧情 3 张
+  assert.equal(keys.filter(k => k.includes('/hero-')).length, 49);
   assert.equal(keys.filter(k => k.includes('/portrait-')).length, 4);
   assert.equal(keys.filter(k => k.includes('/enemy-')).length, 24);
   assert.equal(keys.filter(k => k.includes('/story-')).length, 3);

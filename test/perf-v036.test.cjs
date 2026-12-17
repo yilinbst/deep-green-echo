@@ -38,14 +38,19 @@ test('素材体积回归：全部位图引用存在，总体积受控，初始�
     assert.ok(fs.existsSync(file), '缺少素材文件：' + rel);
     total += fs.statSync(file).size;
   }
-  assert.ok(total < 7.6 * 1024 * 1024, '素材总体积应控制在 7.6 MB 以内，当前 ' + Math.round(total / 1024) + ' KB');
+  assert.ok(total < 10.5 * 1024 * 1024, '素材总体积应控制在 10.5 MB 以内，当前 ' + Math.round(total / 1024) + ' KB');
 
-  // 标题页只应直接请求：主角 19 帧（13 通用 + 6 分武器）+ 头像 4 张 + 标题主视觉 1 张 = 24 张
-  const heroBlock = src.slice(src.indexOf('const HERO_FRAMES = {'), src.indexOf('const heroArt ='));
+  // 标题页只应直接请求：主角 13 通用帧 + 分武器站 / 射 6 帧 + 头像 4 张 + 标题主视觉 1 张 = 24 张；
+  // 其余 30 张分武器动作整帧在首次使用对应武器时按需拉取。
+  const heroBlock = src.slice(src.indexOf('const HERO_FRAMES = {'), src.indexOf('const HERO_WEAPON_FRAMES = {'));
+  const weaponBlock = src.slice(src.indexOf('const HERO_WEAPON_FRAMES = {'), src.indexOf('const heroArt ='));
   const heroCount = (heroBlock.match(/assets\/hero-[\w-]+\.webp/g) || []).length;
-  const titleCount = heroCount + 4 + 1;
-  assert.equal(heroCount, 19, '主角动作帧应为 19 张（13 通用 + 6 分武器）');
+  const weaponCount = (weaponBlock.match(/assets\/hero-[\w-]+\.webp/g) || []).length;
+  const titleCount = heroCount + 6 + 4 + 1;
+  assert.equal(heroCount, 13, '主角通用动作帧应为 13 张');
+  assert.equal(weaponCount, 36, '分武器整帧应为 3 把武器 × 12 姿态 = 36 张');
   assert.equal(titleCount, 24);
+  assert.ok(src.includes('ensureHeroWeaponArt(weapon)'), '非步枪动作整帧应在游戏运行中按需加载');
   // 起始请求路径里不应再出现背景 / Boss / 敌人素材的预加载调用
   const initStart = src.lastIndexOf('// 初始化');
   const initBlock = src.slice(initStart, src.indexOf('requestAnimationFrame(frame);', initStart));

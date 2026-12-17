@@ -1,9 +1,9 @@
 {
-  "version": "v0.54",
+  "version": "v0.55",
   "scenes": {
     "title": {
       "calls": 345,
-      "hash": "9531e19c4603135dae4b4d3cdc6e88ea7db05260e502a14c5c66c736faf2b921",
+      "hash": "5ff8b52ab8ccea0d423b990e1fc9a72412e6028c0a03ff2bdc787d55eaf406e8",
       "log": [
         [
           "fillRect",
@@ -1557,7 +1557,7 @@
         ],
         [
           "fillText",
-          "灰盒可玩原型 v0.54",
+          "灰盒可玩原型 v0.55",
           640,
           238
         ],

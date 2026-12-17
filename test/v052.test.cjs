@@ -139,40 +139,59 @@ test('敌人倒地帧：八种敌人各一张 512×512 WebP，目录与 ENEMY_SP
   assert.doesNotThrow(() => api.drawCorpses());
 });
 
-test('主角分武器整帧：霰弹 / 磁轨 / 榴弹各站姿与射击帧，尺寸 480×640 且标定完整', () => {
+test('主角分武器整帧：霰弹 / 磁轨 / 榴弹各 12 姿态整帧，尺寸 480×640 且标定完整', () => {
   const api = loadGame();
   const frames = api.heroWeaponFrames;
   assert.deepEqual(Object.keys(frames), ['shotgun', 'rail', 'grenade']);
+  const stateTokens = {
+    stand: 'stand', fire: 'fire', runA: 'run-a', runB: 'run-b', jump: 'jump', crouch: 'crouch',
+    roll: 'roll', prone: 'prone', fireRun: 'fire-run', fireJump: 'fire-jump', fireCrouch: 'fire-crouch', fireProne: 'fire-prone',
+  };
+  const states = Object.keys(stateTokens);
+  const fireKeys = ['fire', 'fireRun', 'fireJump', 'fireCrouch', 'fireProne'];
   let count = 0;
   for (const wp of ['shotgun', 'rail', 'grenade']) {
-    assert.deepEqual(Object.keys(frames[wp]), ['stand', 'fire']);
-    for (const mode of ['stand', 'fire']) {
-      const cfg = frames[wp][mode];
-      const src = 'assets/hero-' + wp + '-' + mode + '.webp';
+    assert.deepEqual(Object.keys(frames[wp]).sort(), [...states].sort());
+    for (const st of states) {
+      const cfg = frames[wp][st];
+      const src = 'assets/hero-' + wp + '-' + stateTokens[st] + '.webp';
       assert.equal(cfg.src, src);
       const file = path.join(PROTO, src);
       assert.ok(fs.existsSync(file), '缺少分武器整帧：' + src);
       const dim = webpSize(file);
       assert.equal(dim.width, 480, src + ' 宽度应为 480');
       assert.equal(dim.height, 640, src + ' 高度应为 640');
-      assert.ok(cfg.h > 0.8 && cfg.h < 1.4, src + ' 绘制高度倍率应合理：' + cfg.h);
-      assert.ok(cfg.ax > 0.2 && cfg.ax < 0.6, src + ' 脚底锚点应合理：' + cfg.ax);
-      assert.ok(Array.isArray(cfg.mz) && cfg.mz[0] > 0.9 && cfg.mz[1] > 0.05 && cfg.mz[1] < 0.45, src + ' 枪口坐标应贴在右侧枪管端');
+      if (cfg.mode === 'w') {
+        assert.equal(cfg.mode, 'w');
+        assert.equal(cfg.w, 3.1);
+        assert.ok(cfg.ax > 0.3 && cfg.ax < 0.7, src + ' 横卧锚点应合理：' + cfg.ax);
+      } else {
+        assert.ok(cfg.h > 0.85 && cfg.h < 1.15, src + ' 绘制高度倍率应合理：' + cfg.h);
+        assert.ok(cfg.ax > 0.2 && cfg.ax < 0.75, src + ' 水平锚点应合理：' + cfg.ax);
+      }
+      if (fireKeys.includes(st)) {
+        assert.ok(Array.isArray(cfg.mz) && cfg.mz[0] > 0.9 && cfg.mz[1] > 0.05 && cfg.mz[1] < 0.75, src + ' 枪口坐标应贴在右侧枪管端');
+      }
       count += 1;
     }
   }
-  assert.equal(count, 6);
-  // 未加载素材时自动回退通用站 / 射帧（叠加程序化枪形），不抛错。
+  assert.equal(count, 36, '三把武器各 12 姿态共 36 张分武器整帧');
+  // 未加载素材时全部姿态自动回退通用帧（叠加程序化枪形），不抛错。
   api.resetGame();
   api.player.onGround = true;
   api.player.vx = 0;
+  api.player.firePose = 0;
   assert.equal(api.heroFrameName(api.player), 'stand');
   for (const wp of ['shotgun', 'rail', 'grenade']) {
     api.weapon = wp;
-    assert.equal(api.heroDedicatedKey('stand'), null, '缺图时回退通用站姿');
-    assert.equal(api.heroDedicatedKey('fireStand'), null, '缺图时回退通用射击帧');
-    assert.equal(api.heroDedicatedKey('runA'), null, '跑动不使用分武器整帧');
+    for (const st of states) {
+      const baseName = st === 'fire' ? 'fireStand' : st;
+      assert.equal(api.heroDedicatedKey(baseName), null, st + ' 缺图时应回退通用帧');
+    }
+    assert.equal(api.heroDedicatedKey('hurt'), null, '受击保持通用帧');
   }
+  assert.doesNotThrow(() => api.ensureHeroWeaponArt('shotgun'));
+  assert.equal(api.heroWeaponFrameKey('rail', 'fireRun'), 'railFireRun');
   api.weapon = 'shotgun';
   assert.equal(api.heroWeaponAnchor({ mz: [0.9, 0.2] }, 'fireStand', 100, 100, 20).mx, -20 + 90);
   api.weapon = 'rifle';
