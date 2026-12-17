@@ -139,6 +139,7 @@
 (() => {
   'use strict';
 
+  const GAME_VERSION = 'v0.50';
   const canvas = document.getElementById('game');
   const ctx = canvas.getContext('2d');
   const W = 1280;
@@ -10333,7 +10334,7 @@
       ctx.fillRect(W / 2 - lineW / 2, 208, lineW, 2);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.50', W / 2, 238);
+      ctx.fillText('灰盒可玩原型 ' + GAME_VERSION, W / 2, 238);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('三年前，一支救援队在禁区失联；白塔封锁了整片区域。', W / 2, 288);
@@ -11219,6 +11220,7 @@
 
   // 调试导出：只给自动化测试读取状态与驱动动作，不参与游戏逻辑。
   window.__DGE__ = {
+    version: GAME_VERSION,
     resetGame, respawn, spawnBoss, startBossAttack, executeBossAttack, bossUpdate, bossCoreY, armBox,
     update, updateBullets, updateBeams, updateHazards, updateAimTarget,
     tryJump, roll, cycleStance, applyStance, canFit, shoot, switchWeapon, cycleAimMode, hurtPlayer,
