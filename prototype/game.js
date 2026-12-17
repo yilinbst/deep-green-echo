@@ -1,4 +1,8 @@
-/* 深绿回声 · 灰盒原型 v0.39
+/* 深绿回声 · 灰盒原型 v0.40
+ * v0.40：表现层补强——敌人死亡改为三段演出（受击定格 → 五列竖条切片解体 → 淡出，缺图回退程序化碎片），
+ *        Boss 击破加入 1.7 秒过载演出（三重冲击环 + 径向过载光 + 竖向信号撕裂 + 上升残片）；
+ *        主角按当前武器叠加不同枪械外形（霰弹：短粗双管 + 泵动护木；磁轨：细长轨 + 三组发光线圈并前探 26 px；
+ *        榴弹：粗管 + 转轮弹仓），开火时随武器差异后坐并同步枪口闪光位置；判定、伤害与掉落不变。
  * v0.39：玩法补完——新增战术支援「救援信标」（F / 触屏「援」部署，持续 8 秒，每 0.75 秒脉冲清除范围内敌弹
  *        并灼烧附近敌人 1 点，冷却 24 秒，HUD 显示就绪 / 运行中 / 冷却）；六关各新增一处特殊奖励事件
  *        （感染救援舱 pod / 公司军需箱 crate / 隐藏救援信号 signal），位于最后一个检查点左侧，
@@ -759,6 +763,8 @@
   let enemies = [];
   let bullets = [];
   let particles = [];
+  let corpses = [];       // 敌人死亡演出（v0.40）：受击定格 → 切片解体 → 淡出
+  let bossDeath = null;   // Boss 击破过载演出：{ kind, x, y, w, h, t, dur }
   let pickups = [];
   let checkpoints = [];
   let spores = [];
@@ -1633,6 +1639,8 @@
       return { id: ev.id, type: ev.type, x: cp.x + dx, y: cy, opened: false };
     });
     beacon = null;
+    corpses = [];
+    bossDeath = null;
     dropPity = 0;
     checkpoints = level.checkpoints.map(c => ({
       x: c.x, y: c.y === undefined ? GROUND_Y : c.y, active: false,
@@ -3990,6 +3998,15 @@
     shake = Math.max(0, shake - dt * 45);
     screenFlash = Math.max(0, screenFlash - dt * 1.6);
     platformShake = Math.max(0, platformShake - dt);
+    // 死亡演出与 Boss 过载计时在状态分支之前推进，倒地 / 通关过程中也会播完
+    if (corpses.length) {
+      for (const c of corpses) c.t += dt;
+      if (corpses.some(c => c.t >= c.dur)) corpses = corpses.filter(c => c.t < c.dur);
+    }
+    if (bossDeath) {
+      bossDeath.t += dt;
+      if (bossDeath.t >= bossDeath.dur) bossDeath = null;
+    }
     briefingT = Math.max(0, briefingT - dt);
     musicUpdate(dt);
 
@@ -4380,6 +4397,26 @@
     });
   }
 
+  // 敌人死亡演出（v0.40）：记录一份尸体快照交给 drawCorpses() 播放切片解体，不参与任何判定。
+  // 颜色按敌人类型区分冲击环与断口光，Boss 单独走 bossDeath 过载演出。
+  const CORPSE_COLOR = {
+    walker: '#b7e34a', spitter: '#b7e34a', researcher: '#b7e34a', linkCell: '#8fd35a',
+    drone: '#57d0c3', sniperDrone: '#57d0c3', turret: '#ff9a6a', shieldTrooper: '#c9d2c6',
+  };
+  const CORPSE_LIMIT = 24;
+
+  function spawnCorpse(e) {
+    const dir = player && player.x < e.x ? 1 : -1;
+    corpses.push({
+      type: e.type, x: e.x, y: e.y, w: e.w, h: e.h,
+      facing: e.facing || dir, dir, elite: !!e.elite, minion: !!e.minion,
+      t: 0, dur: e.elite ? 0.86 : e.minion ? 0.42 : 0.54,
+      seed: (corpses.length * 1.7 + Math.abs(e.x) * 0.013) % 6.283,
+      td: isTopdown(),
+    });
+    if (corpses.length > CORPSE_LIMIT) corpses.splice(0, corpses.length - CORPSE_LIMIT);
+  }
+
   function killEnemy(e, sourceWeapon) {
     if (e.dead) return;
     e.dead = true;
@@ -4392,6 +4429,12 @@
     burst(e.x, e.y - e.h / 2, e.type === 'turret' ? '#ff9a6a' : e.type === 'boss' ? '#57d0c3' : '#b7e34a',
       e.type === 'boss' ? 40 : 18, e.type === 'boss' ? 320 : 220);
     shake = Math.max(shake, e.type === 'boss' ? 13 : 5);
+    if (e.type === 'boss') {
+      bossDeath = { kind: e.bossKind || 'resonator', x: e.x, y: e.y, w: e.w, h: e.h, t: 0, dur: 1.7 };
+      screenFlash = Math.max(screenFlash, 0.38);
+    } else {
+      spawnCorpse(e);
+    }
 
     // 回收弹仓：特殊武器累计击杀一定数量返还 1 发，阈值随改件等级下降。
     const recycleTier = modTier('recycleMag');
@@ -5146,6 +5189,160 @@
     ctx.restore();
   }
 
+  // 敌人死亡演出（v0.40）：有立绘时按竖条切片解体，缺图时退化成程序化碎片块。
+  // 只用渲染层留存的尸体快照，不依赖敌人对象，也不改掉落 / 判定 / 计时。
+  function drawCorpses() {
+    for (const c of corpses) {
+      const k = clamp(c.t / c.dur, 0, 1);
+      const td = c.td || isTopdown();
+      const floating = c.type === 'drone' || c.type === 'sniperDrone';
+      const accent = CORPSE_COLOR[c.type] || '#b7e34a';
+      const img = enemyArt[c.type] || null;
+      const ease = 1 - (1 - k) * (1 - k);
+      const ringX = td ? c.x : c.x + c.w / 2;
+      const ringY = td ? c.y - c.h * 0.22 : c.y + c.h;
+      // 地面冲击环
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, 0.55 * (1 - k * 1.15));
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.ellipse(ringX, ringY, (c.elite ? 26 : 14) + ease * (c.elite ? 48 : 30), 6 + ease * 10, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      if (!img) {
+        // 缺图回退：四块程序化碎片外抛下坠
+        const p = clamp((k - 0.16) / 0.84, 0, 1);
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, 1 - k);
+        ctx.fillStyle = alpha(accent, 0.7);
+        const baseY = td ? c.y - c.h * 0.5 : c.y - c.h;
+        for (let i = 0; i < 4; i += 1) {
+          const bw = Math.max(8, c.w / 3.2);
+          const bh = Math.max(6, c.h / 3.4);
+          const ox = (i - 1.5) * (10 + p * 26) + Math.sin(c.seed + i * 2.1) * 6;
+          const oy = p * (14 + i * 8) + Math.cos(c.seed + i) * 3;
+          rr(ringX + ox - bw / 2, baseY + c.h * 0.5 + oy - bh / 2, bw, bh, 3);
+          ctx.fill();
+        }
+        ctx.restore();
+        continue;
+      }
+
+      const dh = td ? c.h * (floating ? 1.35 : 1.12) : c.h * (floating ? 1.5 : 1.3);
+      const dw = dh * (img.width / img.height);
+      const ax = td ? c.x : c.x + c.w / 2;
+      const ay = td ? c.y - 2 : c.y + c.h;
+      const flip = (c.facing || 1) < 0 ? -1 : 1;
+
+      // 阶段 1（0~0.16）：受击定格，高亮帧 + 后挫
+      if (k < 0.16) {
+        const p = k / 0.16;
+        const hit = enemyHitArt[c.type] || img;
+        ctx.save();
+        ctx.translate(ax + c.dir * p * 12, ay);
+        if (flip < 0) ctx.scale(-1, 1);
+        ctx.rotate(c.dir * p * 0.08);
+        ctx.scale(1 + p * 0.06, 1 - p * 0.06);
+        try { ctx.filter = 'brightness(1.7)'; } catch (err3) { /* 忽略 */ }
+        ctx.drawImage(hit, -dw / 2, -dh, dw, dh);
+        ctx.restore();
+        continue;
+      }
+
+      // 阶段 2（0.16~1）：五列竖条切片，各自外抛 / 下坠 / 旋转并淡出
+      const p = clamp((k - 0.16) / 0.84, 0, 1);
+      const cols = 5;
+      const sw = img.width / cols;
+      const colW = dw / cols;
+      const fade = 1 - clamp((k - 0.62) / 0.38, 0, 1);
+      ctx.save();
+      ctx.translate(ax, ay);
+      if (flip < 0) ctx.scale(-1, 1);
+      try { ctx.filter = 'brightness(' + Math.max(0.55, 1.25 - p * 0.7).toFixed(2) + ')'; } catch (err4) { /* 忽略 */ }
+      for (let i = 0; i < cols; i += 1) {
+        const rel = (i - (cols - 1) / 2) / ((cols - 1) / 2);
+        const seed = c.seed + i * 1.9;
+        const ox = rel * p * (c.elite ? 34 : 24) + Math.sin(seed * 3.1) * 5 * p;
+        const oy = p * (c.elite ? 46 : 32) * (0.55 + (i % 2) * 0.45) - p * Math.sin(seed) * 8;
+        ctx.save();
+        ctx.translate(-dw / 2 + colW * (i + 0.5) + ox, -dh / 2 + oy);
+        ctx.rotate(rel * p * (c.elite ? 0.5 : 0.34) + Math.sin(seed) * 0.1 * p);
+        ctx.globalAlpha = Math.max(0, fade);
+        ctx.drawImage(img, sw * i, 0, sw, img.height, -colW / 2, -dh / 2, colW, dh);
+        // 断口发光条：前段给一条高亮切缝
+        if (p < 0.45) {
+          ctx.fillStyle = alpha(accent, 0.65 * (1 - p / 0.45));
+          ctx.fillRect(-colW / 2, -dh / 2, 2, dh);
+        }
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+  }
+
+  // Boss 击破演出（v0.40）：三重冲击环 + 径向过载光 + 竖向信号撕裂 + 残片上升，与 1.8 秒通关倒计时同步。
+  function drawBossDeath() {
+    if (!bossDeath) return;
+    const d = bossDeath;
+    const k = clamp(d.t / d.dur, 0, 1);
+    const td = isTopdown();
+    const cx = d.x;
+    const cy = td ? d.y - d.h * 0.5 : d.y - 130;
+    ctx.save();
+    // 中心过载光
+    const burstR = 90 + k * 240;
+    const g = ctx.createRadialGradient(cx, cy, 8, cx, cy, burstR);
+    g.addColorStop(0, 'rgba(233,255,246,' + (0.55 * (1 - k)).toFixed(3) + ')');
+    g.addColorStop(0.45, 'rgba(125,255,176,' + (0.28 * (1 - k)).toFixed(3) + ')');
+    g.addColorStop(1, 'rgba(125,255,176,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(cx - burstR, cy - burstR, burstR * 2, burstR * 2);
+    // 三重冲击环（先垫一圈暗描边，白昼关亮背景下也能看清）
+    for (let i = 0; i < 3; i += 1) {
+      const pk = clamp((k - i * 0.09) / 0.62, 0, 1);
+      if (pk <= 0 || pk >= 1) continue;
+      const r = 40 + pk * (180 + i * 70);
+      ctx.strokeStyle = 'rgba(6,18,14,' + (0.32 * (1 - pk)).toFixed(3) + ')';
+      ctx.lineWidth = 8 - i * 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = alpha(i === 0 ? '#e9fff6' : '#57d0c3', 0.82 * (1 - pk));
+      ctx.lineWidth = 4 - i;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    // 竖向信号撕裂条
+    if (k < 0.72) {
+      const gp = k / 0.72;
+      for (let i = 0; i < 9; i += 1) {
+        const seed = i * 2.37 + d.x * 0.01;
+        const gx = cx + Math.sin(seed * 4.1) * (120 + gp * 130);
+        const gw = 3 + (i % 3) * 3;
+        const gh = (90 + (i % 4) * 40) * (1 - gp * 0.4);
+        const gy = cy - gh / 2 + Math.cos(seed * 2.3) * 70 + gp * 26;
+        ctx.fillStyle = 'rgba(6,18,14,' + (0.22 * (1 - gp)).toFixed(3) + ')';
+        ctx.fillRect(gx - gw / 2 - 2, gy, gw + 4, gh);
+        ctx.fillStyle = alpha(i % 2 ? '#e9fff6' : '#57d0c3', 0.5 * (1 - gp));
+        ctx.fillRect(gx - gw / 2, gy, gw, gh);
+      }
+    }
+    // 上升残片光点
+    for (let i = 0; i < 16; i += 1) {
+      const seed = i * 1.93 + d.x * 0.007;
+      const a = clamp(k * 1.4 - (i % 4) * 0.08, 0, 1);
+      if (a <= 0) continue;
+      const px = cx + Math.sin(seed * 3.7) * (30 + k * 150);
+      const py = cy + Math.cos(seed * 2.1) * 40 - k * (90 + (i % 5) * 28);
+      ctx.fillStyle = alpha(i % 3 === 0 ? '#e9fff6' : '#9affc4', 0.7 * (1 - k));
+      ctx.fillRect(px, py, 4 + (i % 3) * 2, 4 + (i % 2) * 3);
+    }
+    ctx.restore();
+  }
+
   // ---------- 俯视关渲染 ----------
   function drawTopdownWorld() {
     // 地板与网格
@@ -5271,12 +5468,14 @@
       }
     }
 
-    // 敌人
+    // 死亡演出与敌人
+    drawCorpses();
     for (const e of enemies) if (!e.dead) drawTopdownEnemy(e);
 
     // 玩家
     drawTopdownPlayer();
     drawBeacon();
+    drawBossDeath();
 
     // 子弹
     for (const b of bullets) {
@@ -6013,9 +6212,11 @@
       }
     }
 
+    drawCorpses();
     for (const e of enemies) if (!e.dead) drawEnemy(e);
     drawPlayer();
     drawBeacon();
+    drawBossDeath();
 
     // 自动索敌锁定标记
     const lock = aimTarget;
@@ -8368,6 +8569,132 @@
     });
   }
 
+  // 主角各武器持枪姿态（v0.40）：立绘共用一套动作帧，非步枪在立绘枪身位置叠一层程序化枪械外形。
+  // 射击帧直接用标定好的 mz 枪口坐标；待机 / 跑动 / 蹲 / 卧用下面这张归一化锚点表（相对抠底包围盒）。
+  const HERO_IDLE_MUZZLE = {
+    stand: { x: 0.93, y: 0.35, ang: -0.05 },
+    runA: { x: 0.9, y: 0.4, ang: 0.07 },
+    runB: { x: 0.86, y: 0.34, ang: -0.12 },
+    crouch: { x: 0.9, y: 0.29, ang: -0.02 },
+    prone: { x: 0.96, y: 0.46, ang: 0 },
+  };
+  // 各武器枪管相对立绘枪口锚点的延伸量（rail 探出一截）与枪口闪光偏移。
+  const HERO_WEAPON_SHAPE = {
+    rifle: { muzzle: 0, flash: 0 },
+    shotgun: { muzzle: 0, flash: 3 },
+    rail: { muzzle: 26, flash: 26 },
+    grenade: { muzzle: 3, flash: 4 },
+  };
+
+  // 纯函数：返回当前武器在当前动作帧上的枪口锚点（本地坐标，与 drawImage 同坐标系）；步枪沿用立绘不叠加。
+  function heroWeaponAnchor(cfg, name, w, h, ax) {
+    if (weapon === 'rifle') return null;
+    const shape = HERO_WEAPON_SHAPE[weapon] || HERO_WEAPON_SHAPE.rifle;
+    const tilt = weapon === 'shotgun' ? -0.02 : weapon === 'grenade' ? 0.02 : 0;
+    if (cfg && cfg.mz) {
+      return {
+        mx: -ax + w * cfg.mz[0] + shape.muzzle,
+        my: -h + h * cfg.mz[1],
+        ang: tilt,
+      };
+    }
+    const idle = HERO_IDLE_MUZZLE[name];
+    if (!idle) return null;
+    return {
+      mx: -ax + w * idle.x,
+      my: -h + h * idle.y,
+      ang: idle.ang + tilt,
+    };
+  }
+
+  // 画武器外形：霰弹枪（短粗双管 + 泵动护木）、磁轨（细长轨 + 发光线圈）、榴弹（粗管 + 转轮弹仓）。
+  // 开火瞬间按 p.muzzle 做轻微后坐：霰弹护木后拉、磁轨线圈提亮。
+  function drawHeroWeaponOverlay(cfg, name, w, h, ax) {
+    if (weapon === 'rifle') return;
+    const pose = heroWeaponAnchor(cfg, name, w, h, ax);
+    if (!pose) return;
+    const firing = player.muzzle > 0;
+    const recoil = firing ? clamp(player.muzzle / 0.06, 0, 1) : 0;
+    ctx.save();
+    ctx.translate(pose.mx - recoil * (weapon === 'shotgun' ? 3 : 1.5), pose.my);
+    ctx.rotate(pose.ang);
+    ctx.lineJoin = 'round';
+    if (weapon === 'shotgun') {
+      ctx.fillStyle = '#3a3631';
+      rr(-52, -7, 55, 9, 3);
+      ctx.fill();
+      ctx.fillStyle = '#8f8468';
+      ctx.fillRect(-48, -6, 44, 2);
+      ctx.fillStyle = '#b98a4d';
+      rr(-36 + recoil * 6, 1, 20, 9, 3);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(10,16,14,.55)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.fillStyle = '#ffb066';
+      rr(-3, -8, 8, 11, 2);
+      ctx.fill();
+      ctx.fillStyle = '#2a2622';
+      ctx.beginPath();
+      ctx.arc(2, -4.2, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(2, -0.4, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (weapon === 'rail') {
+      ctx.fillStyle = '#2f4a5c';
+      rr(-66, -5, 92, 9, 3);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(10,16,14,.55)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.fillStyle = '#9ad8ff';
+      ctx.fillRect(-60, -4, 78, 2);
+      const pulse = (firing ? 0.95 : 0.65) + Math.sin(elapsed * 9) * 0.2;
+      for (let i = 0; i < 3; i += 1) {
+        const cx = -8 - i * 17;
+        ctx.fillStyle = alpha('#9ad8ff', clamp(pulse, 0, 1));
+        rr(cx, -8, 5, 15, 2);
+        ctx.fill();
+        ctx.fillStyle = '#e8f8ff';
+        ctx.fillRect(cx + 1.5, -6, 2, 11);
+      }
+      ctx.fillStyle = '#4f7f9e';
+      rr(18, -4, 10, 7, 2);
+      ctx.fill();
+      ctx.fillStyle = '#e8f8ff';
+      rr(25, -3, 7, 5, 2);
+      ctx.fill();
+    } else if (weapon === 'grenade') {
+      ctx.fillStyle = '#5a4a3a';
+      rr(-46, -8, 50, 15, 5);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(10,16,14,.55)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.fillStyle = '#8a7458';
+      ctx.fillRect(-42, -6, 36, 2);
+      ctx.fillStyle = '#7a5a3c';
+      ctx.beginPath();
+      ctx.arc(-25, 7.5, 9.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffb066';
+      ctx.beginPath();
+      ctx.arc(-25, 7.5, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffb066';
+      rr(-10, -7, 6, 13, 2);
+      ctx.fill();
+      ctx.fillStyle = '#2a2622';
+      ctx.beginPath();
+      ctx.arc(2, -1, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffd9a0';
+      ctx.fillRect(-2, -4, 6, 2);
+    }
+    ctx.restore();
+  }
+
   // 按玩家状态挑动作帧：受击 > 翻滚 > 射击（卧/蹲/腾空/跑/站）> 卧倒 > 下蹲 > 腾空 > 跑动两帧循环 > 站立
   // 开火时如果正在蹲 / 卧，优先用蹲射 / 卧射帧，保持瞄准姿态的连贯。
   function heroFrameName(p) {
@@ -8442,10 +8769,12 @@
       ctx.translate(p.x, p.y);
       ctx.scale(p.facing, 1);
       ctx.drawImage(img, -ax, -h, w, h);
+      drawHeroWeaponOverlay(cfg, name, w, h, ax);
       if (p.muzzle > 0 && !cfg.flash) {
         const mx = cfg.mz ? -ax + w * cfg.mz[0] : ax + w * 0.46;
         const my = cfg.mz ? -h + h * cfg.mz[1] : -h * 0.55;
-        drawMuzzleFlash(mx, my);
+        const extra = HERO_WEAPON_SHAPE[weapon] ? HERO_WEAPON_SHAPE[weapon].flash : 0;
+        drawMuzzleFlash(mx + extra, my);
       }
       ctx.restore();
       return true;
@@ -8454,11 +8783,13 @@
     ctx.rotate(lean);
     ctx.scale(p.facing, 1);
     ctx.drawImage(img, -ax, -h, w, h);
+    if (name !== 'hurt' && name !== 'roll') drawHeroWeaponOverlay(cfg, name, w, h, ax);
     if (p.muzzle > 0 && !cfg.flash) {
       // 射击帧按标定的枪口坐标补闪光；其余帧沿用原来的固定位置，形状随当前武器变化
       const mx = cfg.mz ? -ax + w * cfg.mz[0] : ax + w * 0.4;
       const my = cfg.mz ? -h + h * cfg.mz[1] : -h * (name === 'crouch' ? 0.46 : 0.56);
-      drawMuzzleFlash(mx, my);
+      const extra = HERO_WEAPON_SHAPE[weapon] ? HERO_WEAPON_SHAPE[weapon].flash : 0;
+      drawMuzzleFlash(mx + extra, my);
     }
     ctx.restore();
     return true;
@@ -9500,7 +9831,7 @@
       ctx.fillRect(W / 2 - lineW / 2, 208, lineW, 2);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.39', W / 2, 238);
+      ctx.fillText('灰盒可玩原型 v0.40', W / 2, 238);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('三年前，一支救援队在禁区失联；白塔封锁了整片区域。', W / 2, 288);
@@ -10295,7 +10626,12 @@
     isTopdown, levelHeight, updateTopdown, pushOutOfBlocks, topdownShot,
     startFromTitle, unlockedLevels, levelPillRect, musicUpdate, currentTheme, showBriefing,
     drawWorld, drawHUD, drawOverlay, drawPlayer,
-    heroFrameName, bossPose, bossHitK, bossActionKey,
+    heroFrameName, heroWeaponAnchor, drawHeroWeaponOverlay, drawCorpses, drawBossDeath,
+    get corpses() { return corpses; },
+    get bossDeath() { return bossDeath; },
+    get heroIdleMuzzle() { return HERO_IDLE_MUZZLE; },
+    get heroWeaponShape() { return HERO_WEAPON_SHAPE; },
+    bossPose, bossHitK, bossActionKey,
     get state() { return state; },
     set state(v) { if (['title', 'play', 'ending', 'dead', 'win', 'archive'].includes(v)) state = v; },
     get player() { return player; },
