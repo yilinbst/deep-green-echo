@@ -27,6 +27,7 @@ test('首次启动没有存档时用默认设置，写档结构完整', () => {
   assert.equal(api.storageKey, KEY);
   assert.equal(api.loadSave(), null, '空存储应返回 null');
   assert.equal(api.settings.volume, 4);
+  assert.equal(api.settings.musicVolume, 4);
   assert.equal(api.muted, false);
   assert.equal(api.hasSaveRecord(), false);
 
@@ -34,7 +35,7 @@ test('首次启动没有存档时用默认设置，写档结构完整', () => {
   const raw = readRaw(api);
   assert.equal(raw.version, 4);
   assert.deepEqual(raw.logs, []);
-  assert.deepEqual(raw.settings, { volume: 4, shake: 1, flash: true, touchLayout: 'right', difficulty: 'normal', music: true });
+  assert.deepEqual(raw.settings, { volume: 4, musicVolume: 4, shake: 1, flash: true, touchLayout: 'right', difficulty: 'normal', music: true });
   assert.equal(raw.muted, false);
   assert.deepEqual(raw.progress, { farthest: 0, checkpoints: 0, level: 0, byLevel: {} });
   assert.deepEqual(raw.stats, { wins: 0, bestTime: 0, downs: 0 });
@@ -45,7 +46,7 @@ test('设置与静音改动立即落盘，并在下次启动时恢复', () => {
   api.openSettings('title');
 
   api.adjustSetting(-1);            // 音量 4 → 3
-  api.moveSettings(2);
+  api.moveSettings(3);              // 跳过音乐音量 / 音效输出
   api.adjustSetting(1);             // 震屏 全 → 关
   api.moveSettings(1);
   api.adjustSetting(1);             // 闪白 开 → 关
@@ -54,7 +55,7 @@ test('设置与静音改动立即落盘，并在下次启动时恢复', () => {
   api.toggleMute();                 // M 键静音也要落盘
 
   const raw = readRaw(api);
-  assert.deepEqual(raw.settings, { volume: 3, shake: 0, flash: false, touchLayout: 'left', difficulty: 'normal', music: true });
+  assert.deepEqual(raw.settings, { volume: 3, musicVolume: 4, shake: 0, flash: false, touchLayout: 'left', difficulty: 'normal', music: true });
   assert.equal(raw.muted, true);
 
   const again = loadGame({ localStorage: api.storage });
@@ -139,6 +140,7 @@ test('损坏的 JSON 或错误字段都回退默认，不抛错', () => {
     },
   });
   assert.equal(wrongTypes.settings.volume, 4, '非法音量应回退默认');
+  assert.equal(wrongTypes.settings.musicVolume, 4, '旧档缺音乐音量字段时回退默认');
   assert.equal(wrongTypes.settings.shake, 1, '非法档位应回退默认');
   assert.equal(wrongTypes.settings.flash, true);
   assert.equal(wrongTypes.settings.touchLayout, 'right');
@@ -154,6 +156,7 @@ test('只写了部分字段的存档也能读，缺的走默认', () => {
     storageSeed: { [KEY]: JSON.stringify({ settings: { volume: 1 } }) },
   });
   assert.equal(api.settings.volume, 1);
+  assert.equal(api.settings.musicVolume, 4);
   assert.equal(api.settings.shake, 1);
   assert.equal(api.muted, false);
   assert.equal(api.save.stats.wins, 0);

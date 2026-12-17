@@ -1,4 +1,6 @@
-/* 深绿回声 · 灰盒原型 v0.40
+/* 深绿回声 · 灰盒原型 v0.41
+ * v0.41：设置分轨——新增独立「音乐音量」（0–5 档），独立缩放程序化音乐音符增益，0 档停止调度；
+ *        与主音量、背景音乐开关分开调节；设置页新增一行并收紧行距，旧存档缺字段时自动回退默认 4 档。
  * v0.40：表现层补强——敌人死亡改为三段演出（受击定格 → 五列竖条切片解体 → 淡出，缺图回退程序化碎片），
  *        Boss 击破加入 1.7 秒过载演出（三重冲击环 + 径向过载光 + 竖向信号撕裂 + 上升残片）；
  *        主角按当前武器叠加不同枪械外形（霰弹：短粗双管 + 泵动护木；磁轨：细长轨 + 三组发光线圈并前探 26 px；
@@ -821,7 +823,7 @@
   const VOLUME_GAIN = 0.5;
   const SHAKE_LEVELS = [0, 0.5, 1];
   const HARDCORE_LIVES = 3;
-  let settings = { volume: 4, shake: 1, flash: true, touchLayout: 'right', difficulty: 'normal', music: true };
+  let settings = { volume: 4, musicVolume: 4, shake: 1, flash: true, touchLayout: 'right', difficulty: 'normal', music: true };
   let lives = HARDCORE_LIVES;
   let screenFlash = 0;
   // 演出层：黑边 + 缩放 + 字幕，只影响渲染，不改逻辑坐标与判定。
@@ -844,6 +846,7 @@
 
   const SETTINGS_ITEMS = [
     { id: 'volume', label: '主音量' },
+    { id: 'musicVolume', label: '音乐音量' },
     { id: 'mute', label: '音效输出' },
     { id: 'shake', label: '震屏强度' },
     { id: 'flash', label: '受击闪白' },
@@ -898,6 +901,7 @@
       version: SAVE_VERSION,
       settings: {
         volume: settings.volume,
+        musicVolume: settings.musicVolume,
         shake: settings.shake,
         flash: settings.flash,
         touchLayout: settings.touchLayout,
@@ -951,6 +955,7 @@
 
     const s = data.settings && typeof data.settings === 'object' ? data.settings : {};
     settings.volume = Math.round(numberOr(s.volume, settings.volume, 0, VOLUME_STEPS));
+    settings.musicVolume = Math.round(numberOr(s.musicVolume, settings.musicVolume, 0, VOLUME_STEPS));
     settings.shake = SHAKE_LEVELS.indexOf(s.shake) >= 0 ? s.shake : settings.shake;
     settings.flash = typeof s.flash === 'boolean' ? s.flash : settings.flash;
     settings.touchLayout = s.touchLayout === 'left' || s.touchLayout === 'right' ? s.touchLayout : settings.touchLayout;
@@ -1192,6 +1197,11 @@
     return (settings.volume / VOLUME_STEPS) * VOLUME_GAIN;
   }
 
+  // v0.41：音乐分轨音量（0~1），在音乐音符增益上独立缩放，与主音量（音效/总输出）解耦。
+  function musicGain() {
+    return settings.musicVolume / VOLUME_STEPS;
+  }
+
   function applyVolume() {
     if (audioMaster) audioMaster.gain.value = volumeGain();
   }
@@ -1303,6 +1313,7 @@
 
   function settingsValue(id) {
     if (id === 'volume') return settings.volume + ' / ' + VOLUME_STEPS;
+    if (id === 'musicVolume') return settings.musicVolume + ' / ' + VOLUME_STEPS;
     if (id === 'mute') return muted ? '静音' : '开启';
     if (id === 'shake') return settings.shake === 0 ? '关' : settings.shake === 0.5 ? '半' : '全';
     if (id === 'flash') return settings.flash ? '开' : '关';
@@ -1408,8 +1419,9 @@
   }
 
   function musicUpdate(dt) {
-    if (!settings.music || muted || !audioCtx) return false;
+    if (!settings.music || muted || !audioCtx || settings.musicVolume <= 0) return false;
     if (state === 'pause' || state === 'settings') return false;
+    const mv = musicGain();
     const mood = musicMood();
     // 换层时立刻重排下一拍，鼓点不会拖在半空
     if (mood !== musicLayer) {
@@ -1425,17 +1437,17 @@
     const offset = (levelIndex * 2) % scale.length;
     const root = scale[(musicStep + offset) % scale.length];
     // 底层：低音持续
-    tone(root, 0.62, { type: 'sine', gain: 0.05, wet: 0.35 });
+    tone(root, 0.62, { type: 'sine', gain: 0.05 * mv, wet: 0.35 });
     // 中层：八度跳进，进了战斗才出现
-    if (musicLayer >= 1) tone(root * 2, 0.26, { type: 'triangle', gain: 0.022, wet: 0.45 });
+    if (musicLayer >= 1) tone(root * 2, 0.26, { type: 'triangle', gain: 0.022 * mv, wet: 0.45 });
     // 和声：每四拍换一次五度；Boss 战再叠一层高八度五度
     if (musicStep % 4 === 3) {
-      tone(root * 1.5, 0.7, { type: 'sine', gain: 0.02, wet: 0.5 });
-      if (bossMood) tone(root * 2.5, 0.5, { type: 'triangle', gain: 0.016, wet: 0.55 });
+      tone(root * 1.5, 0.7, { type: 'sine', gain: 0.02 * mv, wet: 0.5 });
+      if (bossMood) tone(root * 2.5, 0.5, { type: 'triangle', gain: 0.016 * mv, wet: 0.55 });
     }
     // 二阶段之后补一层高频脉冲，把紧张度再抬一档
     if (musicLayer >= 3 && musicStep % 2 === 0) {
-      tone(root * 4, 0.12, { type: 'square', gain: 0.012, wet: 0.3 });
+      tone(root * 4, 0.12, { type: 'square', gain: 0.012 * mv, wet: 0.3 });
     }
     musicStep += 1;
     return true;
@@ -1505,6 +1517,9 @@
     if (item.id === 'volume') {
       settings.volume = clamp(settings.volume + dir, 0, VOLUME_STEPS);
       applyVolume();
+    } else if (item.id === 'musicVolume') {
+      settings.musicVolume = clamp(settings.musicVolume + dir, 0, VOLUME_STEPS);
+      if (settings.musicVolume > 0) musicT = 0;
     } else if (item.id === 'mute') {
       toggleMute();
     } else if (item.id === 'shake') {
@@ -1544,7 +1559,7 @@
   }
 
   function settingsItemRect(i) {
-    return { x: W / 2 - 300, y: 200 + i * 58, w: 600, h: 44 };
+    return { x: W / 2 - 300, y: 184 + i * 48, w: 600, h: 40 };
   }
 
   // 平台实例化：移动平台保留基准点，避免运行时位置污染关卡数据。
@@ -9831,7 +9846,7 @@
       ctx.fillRect(W / 2 - lineW / 2, 208, lineW, 2);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.40', W / 2, 238);
+      ctx.fillText('灰盒可玩原型 v0.41', W / 2, 238);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('三年前，一支救援队在禁区失联；白塔封锁了整片区域。', W / 2, 288);
@@ -10208,12 +10223,12 @@
       ctx.textAlign = 'left';
       ctx.fillStyle = on ? '#a9eee3' : '#cfd8ce';
       ctx.font = on ? '700 17px "PingFang SC", sans-serif' : '600 16px "PingFang SC", sans-serif';
-      ctx.fillText(item.label, r.x + 20, r.y + 28);
+      ctx.fillText(item.label, r.x + 20, r.y + 26);
 
       ctx.textAlign = 'right';
       ctx.fillStyle = on ? '#ffe0a8' : '#9faa9f';
       ctx.font = '600 16px "PingFang SC", sans-serif';
-      ctx.fillText(settingsValue(item.id), r.x + r.w - 20, r.y + 28);
+      ctx.fillText(settingsValue(item.id), r.x + r.w - 20, r.y + 26);
     });
 
     ctx.textAlign = 'center';
@@ -10619,7 +10634,7 @@
     get supportDuration() { return SUPPORT_DURATION; },
     sfx, toggleMute, resumeAudio,
     openPause, movePause, activatePause, openSettings, moveSettings, adjustSetting, activateSettings,
-    settingsValue, volumeGain, shakeOffset, layoutTouch,
+    settingsValue, volumeGain, musicGain, shakeOffset, layoutTouch,
     saveGame, loadSave, saveSummary, hasSaveRecord, cycleDifficulty, isHardcore,
     loadLevel, advanceLevel, waterYAt, inWater, laserPhase,
     padSnapshot, pollGamepad, burst, validateLevel,
