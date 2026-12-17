@@ -69,7 +69,8 @@ test('不断点通关会解锁成就并写入每关最佳成绩', () => {
   assert.equal(rec.bestDeaths, 0);
 
   const raw = JSON.parse(api.storage.getItem(KEY));
-  assert.equal(raw.version, 3);
+  assert.equal(raw.version, 4);
+  assert.deepEqual(raw.logs, []);
   assert.equal(raw.achievements.firstBlood, true);
   assert.ok(raw.records['level-1'].bestTime > 0);
 });

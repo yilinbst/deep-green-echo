@@ -1,5 +1,8 @@
-/* 深绿回声 · 灰盒原型 v0.36
- * v0.36：按需加载与素材瘦身——标题页只加载主角 13 帧 + 4 张头像 + 标题主视觉（18 张，约 1.2 MB）；
+/* 深绿回声 · 灰盒原型 v0.37
+ * v0.37：玩法收口——普通敌人概率掉弹药 / 急救喷雾 / 新补给「护盾涂层」（抵挡一次伤害），连续 6 杀未掉必出保底；
+ *        改件容器的遗物候选改成二选一（按 4 / 5 或点击左右半边替换）；新增 6 份「回声档案」藏在各关检查点旁，
+ *        收录进存档（v4，旧档自动迁移）并在标题页按 T / 点右上角查看「回声档案」页。
+ * v0.36：按需加载与素材瘦身——标题页只加载主角 13 帧 + 4 张头像 + 标题主视觉（18 张，约 1.2 MB）；——标题页只加载主角 13 帧 + 4 张头像 + 标题主视觉（18 张，约 1.2 MB）；
  *        进入关卡再按需加载当前关与下一关背景、敌人（首次）与当前 Boss 素材，终幕插画进结局才拉取；
  *        标题页左下角显示载入进度；全部 JPEG 重新压缩并降采样（2560→1600 背景、639→480 主角、760→640 Boss 等），
  *        素材总体积 10.5 MB → 6.6 MB，首屏请求体积约降 88%；判定、玩法与缺图回退不变。
@@ -716,23 +719,28 @@
     },
   ];
 
-  // 回声遗物池（v0.34 扩到 4 件）：单遗物槽，新遗物可替换旧遗物并撤销旧遗物代价。
+  // 回声遗物池（v0.34 扩到 4 件；v0.37 起已有遗物时面板给二选一）：单槽可替换，替换时撤销旧遗物代价。
+  // short 为卡片上的精简说明。
   const RELICS = [
     {
       id: 'symbioticFilter', name: '共生滤芯', kind: 'relic',
       effect: '所有恢复效果 +50%', cost: '最大生命 -1', hud: '恢复 +50% · 生命 -1',
+      short: '所有恢复 +50%',
     },
     {
       id: 'echoMag', name: '回声弹仓', kind: 'relic',
       effect: '切枪后下一发额外射出一枚不耗弹的回声弹（6 秒冷却）', cost: '只在切枪后触发', hud: '切枪回声弹',
+      short: '切枪后下一发追加回声弹',
     },
     {
       id: 'unsentLetter', name: '未寄出的信', kind: 'relic',
       effect: '每缺 1 格生命，射击间隔缩短 7%（最多 -30%）', cost: '需要保持在低生命', hud: '残血射速提升',
+      short: '残血时射击更快（最多 -30%）',
     },
     {
       id: 'blankTag', name: '空白身份牌', kind: 'relic',
       effect: '每关一次：致命伤害后原地以 2 格生命复起', cost: '每关仅一次 · 硬核无效', hud: '每关一次复起',
+      short: '每关一次原地复起 2 格',
     },
   ];
   const FIRST_RELIC = RELICS[0];
@@ -772,6 +780,8 @@
   let overloadTarget = null; // 弱点过载：当前连续命中的目标
   let overloadHits = 0;
   let blankTagUsed = false;  // 空白身份牌：本关是否已触发过复起
+  let dropPity = 0;          // 普通敌人掉落保底计数：连续未掉落次数
+  let logs = [];             // 当前关的回声档案收集点
   let camera = { x: 0, y: 0 };
   let shake = 0;
   let deadTimer = 0;
@@ -827,7 +837,7 @@
 
   // ---------- 存档（localStorage，缺失时静默降级） ----------
   const SAVE_KEY = 'dge.save.v1';
-  const SAVE_VERSION = 3;
+  const SAVE_VERSION = 4;
   let save = emptySave();
   let runFarthest = 0;
   let waterTick = 0;
@@ -841,6 +851,7 @@
       stats: { wins: 0, bestTime: 0, downs: 0 },
       records: {},       // levelId -> { clears, bestTime, bestDeaths }
       achievements: {},  // id -> true
+      logs: [],          // v4：已收录的回声档案 id
       run: null,         // 中途续关快照
     };
   }
@@ -889,6 +900,7 @@
       },
       records: Object.assign({}, save.records),
       achievements: Object.assign({}, save.achievements),
+      logs: save.logs.slice(),
       run: save.run ? JSON.parse(JSON.stringify(save.run)) : null,
     };
     try {
@@ -962,6 +974,12 @@
     }
     const ach = data.achievements && typeof data.achievements === 'object' ? data.achievements : {};
     for (const id of ACHIEVEMENT_IDS) if (ach[id] === true) save.achievements[id] = true;
+    // v4：回声档案收集。旧档没有该字段时按空列表处理，自动升级到 v4。
+    if (Array.isArray(data.logs)) {
+      for (const id of data.logs) {
+        if (ARCHIVE_LOGS.some(l => l.id === id) && save.logs.indexOf(id) < 0) save.logs.push(id);
+      }
+    }
     save.run = normalizeRun(data.run);
     return save;
   }
@@ -1316,6 +1334,16 @@
     },
   ];
 
+  // 回声档案（v0.37）：每关检查点附近藏一份旧世界记录，收录后进存档，标题页按 T 查看。
+  const ARCHIVE_LOGS = [
+    { id: 'log-1', level: 0, title: '回收站值班记录', text: '最后一班岗是 9 月 17 日。队长说先撤伤员，他留下来关反应堆。' },
+    { id: 'log-2', level: 1, title: '运输线调度单', text: '培养舱编号 07–12 被改道送往研究所，收货方签的是「白塔生态部」。' },
+    { id: 'log-3', level: 2, title: '研究员便签', text: '样本会记住接触过的人。多臂实验体胸牌上的名字，是三年前失踪的副队。' },
+    { id: 'log-4', level: 3, title: '门神执勤日志', text: '门神只听白塔代表的口令。它们不是守卫，是看门人——怕里面的人出来。' },
+    { id: 'log-5', level: 4, title: '领队录音片段', text: '「小陆，如果你听到这个……别来救我。记住，先救人，再完成任务。」' },
+    { id: 'log-6', level: 5, title: '塔顶值班表', text: '最后一行写着：值班人 白塔代表；备注 循环维持中。' },
+  ];
+
   let briefingT = 0;
   let briefingIndex = 0;
 
@@ -1547,13 +1575,24 @@
       stance: 'stand', facing: 1, onGround: false, coyote: 0,
       hp: 5, maxHp: 5, invuln: 0, fireCd: 0, rollTime: 0, rollCd: 0,
       rollDir: 1, stanceCd: 0, preStance: 'stand', muzzle: 0, firePose: 0, hurtT: 0,
-      surplus: 0, guardWindow: 0, guardCd: 0, moveAngle: 0, rollAngle: 0,
+      surplus: 0, guardWindow: 0, guardCd: 0, moveAngle: 0, rollAngle: 0, shield: 0,
       echoReady: false, echoCd: 0, qdLeft: 0, qdBonus: 0,
     };
     enemies = makeEnemies();
     bullets = [];
     particles = [];
     pickups = level.pickups.map(p => Object.assign({ taken: false }, p));
+    // 本关档案收集点：放在第一个检查点旁，已收录的不再出现
+    logs = ARCHIVE_LOGS.filter(l => l.level === levelIndex).map(l => {
+      const cp = level.checkpoints[0] || { x: 300, y: GROUND_Y };
+      const cy = cp.y === undefined ? GROUND_Y : cp.y;
+      return {
+        id: l.id, title: l.title, text: l.text,
+        x: cp.x - 40, y: cy,
+        taken: save.logs.indexOf(l.id) >= 0,
+      };
+    });
+    dropPity = 0;
     checkpoints = level.checkpoints.map(c => ({
       x: c.x, y: c.y === undefined ? GROUND_Y : c.y, active: false,
     }));
@@ -2732,11 +2771,14 @@
     return true;
   }
 
-  // 下一个可替换的遗物候选：首件固定共生滤芯（教学），之后按关卡轮换且不重复当前遗物。
-  function nextRelicOffer() {
-    if (!build.relic) return RELICS[0];
+  // 遗物候选（v0.37）：首次开卡固定共生滤芯（教学）；已有遗物时给两个不重复且不等于当前遗物的候选。
+  function nextRelicOffers() {
+    if (!build.relic) return [RELICS[0]];
     const pool = RELICS.filter(r => r.id !== build.relic);
-    return pool[Math.max(0, levelIndex) % pool.length];
+    const start = Math.max(0, levelIndex) % pool.length;
+    const out = [pool[start]];
+    if (pool.length > 1) out.push(pool[(start + 1) % pool.length]);
+    return out;
   }
 
   // 补给亲和 III：拾取补给时释放脉冲，清除附近敌方弹体。
@@ -2810,10 +2852,13 @@
 
   function openReward() {
     if (state !== 'play' || !nearReward()) return false;
+    const offers = nextRelicOffers();
     rewardPanel = {
       cards: dealRewardCards(),
-      relic: nextRelicOffer(),
+      relic: offers[0] || null,
+      relicAlt: offers[1] || null,
       relicTaken: false,
+      relicTakenId: null,
       rerollUsed: false,
       canReroll: build.recycle >= RECYCLE_FULL,
     };
@@ -2822,14 +2867,16 @@
     return true;
   }
 
-  // 遗物槽已占用时，按 4 可单独把当前遗物换成面板上的候选；只取改件则保留原遗物。
-  function takeRelic() {
+  // 遗物槽已占用时，按 4 / 5 单独替换为对应候选（只取改件则保留原遗物）。
+  function takeRelic(index = 0) {
     if (state !== 'reward' || !rewardPanel) return false;
-    if (!rewardPanel.relic || rewardPanel.relicTaken) return false;
-    if (build.relic && build.relic === rewardPanel.relic.id) return false;
-    const ok = grantRelic(rewardPanel.relic);
+    const relic = index === 1 ? rewardPanel.relicAlt : rewardPanel.relic;
+    if (!relic || rewardPanel.relicTaken) return false;
+    if (build.relic && build.relic === relic.id) return false;
+    const ok = grantRelic(relic);
     if (ok) {
       rewardPanel.relicTaken = true;
+      rewardPanel.relicTakenId = relic.id;
       sfx('menuConfirm');
     }
     return ok;
@@ -2860,10 +2907,11 @@
       showToast('已装配：' + card.name);
     }
 
-    // 首次开卡：遗物随改件一起生效；已有遗物时需按 4 主动替换
+    // 首次开卡：遗物随改件一起生效；已有遗物时需按 4 / 5 主动替换
     if (rewardPanel.relic && !rewardPanel.relicTaken && !build.relic) {
       grantRelic(rewardPanel.relic);
       rewardPanel.relicTaken = true;
+      rewardPanel.relicTakenId = rewardPanel.relic.id;
     }
     if (rewardNode) rewardNode.opened = true;
     rewardPanel = null;
@@ -2904,6 +2952,11 @@
       showToast('拾取：急救喷雾 · 恢复 ' + gain + ' 格');
       sfx('pickupHealth');
     }
+    if (it.type === 'shield') {
+      player.shield = Math.min(2, player.shield + 1);
+      showToast('拾取：护盾涂层 · 抵挡下一次伤害');
+      sfx('pickupHealth');
+    }
     if (it.type === 'cache') {
       const gain = healPlayer(2);
       addWeaponAmmo('shotgun', 8);
@@ -2914,9 +2967,21 @@
     }
     const pickColor = it.type === 'ammo' ? '#ffe0a8'
       : it.type === 'cache' ? '#e8843c'
-        : it.type === 'weapon' ? '#9ad8ff' : '#7dffb0';
+        : it.type === 'shield' ? '#7dd3ff'
+          : it.type === 'weapon' ? '#9ad8ff' : '#7dffb0';
     burst(it.x, it.y - 30, pickColor, 12, 160);
     supplyPulse();
+  }
+
+  // 回声档案收集：收录进存档并立刻落盘（重开也不会丢）。
+  function collectLog(l) {
+    if (!l || l.taken) return;
+    l.taken = true;
+    if (save.logs.indexOf(l.id) < 0) save.logs.push(l.id);
+    saveGame();
+    burst(l.x, l.y - 24, '#ffe0a8', 16, 200);
+    sfx('pickupCache');
+    showToast('档案收录：' + l.title + '（' + save.logs.length + ' / ' + ARCHIVE_LOGS.length + '）');
   }
 
   // ---------- 音效（全部程序化合成，不引入素材） ----------
@@ -3597,6 +3662,18 @@
     if (player.invuln > 0) return;
     if (player.rollTime > 0.20 && player.rollTime < 0.44) return;
 
+    // 护盾涂层：抵挡一次伤害并给短暂无敌
+    if (player.shield > 0) {
+      player.shield -= 1;
+      player.invuln = 0.9;
+      shake = Math.max(shake, 7);
+      if (settings.flash) screenFlash = 0.12;
+      burst(player.x, player.y - player.h * 0.55, '#7dd3ff', 20, 220);
+      sfx('overheat');
+      showToast('护盾涂层：抵挡一次伤害');
+      return;
+    }
+
     let dmg = n;
     // 硬核：任何命中都直接倒地，护盾类改件只影响普通难度。
     if (isHardcore()) dmg = player.hp;
@@ -3883,6 +3960,11 @@
       if (it.taken) continue;
       if (Math.abs(p.x - it.x) < 46 && Math.abs(p.y - it.y) < 100) collectPickup(it);
     }
+    // 回声档案：每关检查点附近一份
+    for (const lg of logs) {
+      if (lg.taken) continue;
+      if (Math.abs(p.x - lg.x) < 46 && Math.abs(p.y - lg.y) < 110) collectLog(lg);
+    }
 
     updateBeams(dt);
     updateHazards(dt);
@@ -4034,6 +4116,10 @@
       if (it.taken) continue;
       if (Math.hypot(p.x - it.x, p.y - it.y) < 48) collectPickup(it);
     }
+    for (const lg of logs) {
+      if (lg.taken) continue;
+      if (Math.hypot(p.x - lg.x, p.y - lg.y) < 52) collectLog(lg);
+    }
     updateAimTargetTopdown();
     if (p.x > runFarthest) runFarthest = p.x;
 
@@ -4095,9 +4181,34 @@
   }
 
   // 统一的敌人死亡结算：回收弹仓、精英掉落、Boss 通关都在这里。
+  // 普通敌人掉落（v0.37）：概率掉弹药 / 急救喷雾 / 护盾涂层，连续 6 杀未掉必出一次保底。
+  function maybeDropPickup(e) {
+    if (e.type === 'boss' || e.elite) return;
+    dropPity += 1;
+    let type = null;
+    const r = Math.random();
+    if (dropPity >= 6) {
+      type = player.hp <= 2 ? 'health' : (Math.random() < 0.72 ? 'ammo' : 'shield');
+    } else if (r < 0.20) {
+      type = 'ammo';
+    } else if (r < 0.27) {
+      type = player.hp <= 3 ? 'health' : 'ammo';
+    } else if (r < 0.32) {
+      type = 'shield';
+    }
+    if (!type) return;
+    dropPity = 0;
+    pickups.push({
+      x: e.x + e.w / 2,
+      y: isTopdown() ? e.y : GROUND_Y,
+      type, taken: false, dropped: true,
+    });
+  }
+
   function killEnemy(e, sourceWeapon) {
     if (e.dead) return;
     e.dead = true;
+    maybeDropPickup(e);
     if (overloadTarget === e) {
       overloadTarget = null;
       overloadHits = 0;
@@ -4857,7 +4968,8 @@
       const isAmmo = it.type === 'ammo';
       const isCache = it.type === 'cache';
       const isWeapon = it.type === 'weapon';
-      const edge = isCache ? '#e8843c' : isWeapon ? '#9ad8ff' : isAmmo ? '#ffe0a8' : '#7dffb0';
+      const isShield = it.type === 'shield';
+      const edge = isCache ? '#e8843c' : isWeapon ? '#9ad8ff' : isShield ? '#7dd3ff' : isAmmo ? '#ffe0a8' : '#7dffb0';
       const bob = Math.sin(elapsed * 3 + it.x) * 3;
       ctx.fillStyle = 'rgba(20,32,26,.8)';
       ctx.beginPath();
@@ -4869,7 +4981,23 @@
       ctx.fillStyle = edge;
       ctx.font = '700 13px "PingFang SC", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(isCache ? '补' : isAmmo ? '弹' : isWeapon ? '武' : '+', it.x, it.y + 5 + bob);
+      ctx.fillText(isCache ? '补' : isAmmo ? '弹' : isWeapon ? '武' : isShield ? '盾' : '+', it.x, it.y + 5 + bob);
+    }
+    // 回声档案收集点
+    for (const lg of logs) {
+      if (lg.taken) continue;
+      const bob = Math.sin(elapsed * 2.6 + lg.x) * 3;
+      const near = Math.abs(player.x - lg.x) < 70 && Math.abs(player.y - lg.y) < 120;
+      ctx.fillStyle = 'rgba(28,22,12,.85)';
+      rr(lg.x - 15, lg.y - 48 + bob, 30, 24, 5);
+      ctx.fill();
+      ctx.strokeStyle = near ? '#ffe0a8' : '#e8843c';
+      ctx.lineWidth = near ? 2.5 : 1.8;
+      ctx.stroke();
+      ctx.fillStyle = '#ffcf9a';
+      ctx.font = '700 13px "PingFang SC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('档', lg.x, lg.y - 31 + bob);
     }
 
     // 改件容器
@@ -5513,7 +5641,8 @@
       const isAmmo = it.type === 'ammo';
       const isCache = it.type === 'cache';
       const isWeapon = it.type === 'weapon';
-      const edge = isCache ? '#e8843c' : isWeapon ? '#9ad8ff' : isAmmo ? '#ffe0a8' : '#7dffb0';
+      const isShield = it.type === 'shield';
+      const edge = isCache ? '#e8843c' : isWeapon ? '#9ad8ff' : isShield ? '#7dd3ff' : isAmmo ? '#ffe0a8' : '#7dffb0';
       // 地面投影 + 光晕，让补给在暗背景里能被一眼看到
       ctx.fillStyle = 'rgba(4,10,8,.28)';
       ctx.beginPath();
@@ -5525,8 +5654,8 @@
       ctx.fillStyle = halo;
       ctx.fillRect(it.x - 44, it.y - 64 + bob, 88, 88);
       ctx.fillStyle = vgrad(it.y - 34 + bob, it.y - 6 + bob,
-        shade(isCache ? '#5a4230' : isAmmo ? '#4e4a34' : isWeapon ? '#2f4a5c' : '#35503f', 0.2),
-        shade(isCache ? '#2a1e16' : isAmmo ? '#262619' : isWeapon ? '#16242e' : '#1d2a22', -0.1));
+        shade(isCache ? '#5a4230' : isAmmo ? '#4e4a34' : isWeapon ? '#2f4a5c' : isShield ? '#31506a' : '#35503f', 0.2),
+        shade(isCache ? '#2a1e16' : isAmmo ? '#262619' : isWeapon ? '#16242e' : isShield ? '#152530' : '#1d2a22', -0.1));
       rr(it.x - 18, it.y - 34 + bob, 36, 28, 5);
       ctx.fill();
       ctx.strokeStyle = edge;
@@ -5535,15 +5664,31 @@
       // 顶面高光
       ctx.fillStyle = alpha(edge, 0.35);
       ctx.fillRect(it.x - 14, it.y - 31 + bob, 28, 2);
-      ctx.fillStyle = isCache ? '#ffbd86' : isAmmo ? '#ffe0a8' : isWeapon ? '#9ad8ff' : '#7dffb0';
+      ctx.fillStyle = isCache ? '#ffbd86' : isAmmo ? '#ffe0a8' : isWeapon ? '#9ad8ff' : isShield ? '#7dd3ff' : '#7dffb0';
       ctx.font = '700 14px "PingFang SC", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(isCache ? '补' : isAmmo ? '弹' : isWeapon ? '武' : '+', it.x, it.y - 14 + bob);
+      ctx.fillText(isCache ? '补' : isAmmo ? '弹' : isWeapon ? '武' : isShield ? '盾' : '+', it.x, it.y - 14 + bob);
       if (isWeapon) {
         ctx.fillStyle = 'rgba(154,216,255,.85)';
         ctx.font = '600 12px "PingFang SC", sans-serif';
         ctx.fillText(weaponName(it.weapon), it.x, it.y - 44 + bob);
       }
+    }
+    // 回声档案收集点
+    for (const lg of logs) {
+      if (lg.taken) continue;
+      const bob = Math.sin(elapsed * 2.6 + lg.x) * 3;
+      const near = Math.hypot(player.x - lg.x, player.y - lg.y) < 90;
+      ctx.fillStyle = 'rgba(28,22,12,.88)';
+      rr(lg.x - 15, lg.y - 44 + bob, 30, 24, 5);
+      ctx.fill();
+      ctx.strokeStyle = near ? '#ffe0a8' : '#e8843c';
+      ctx.lineWidth = near ? 2.5 : 1.8;
+      ctx.stroke();
+      ctx.fillStyle = '#ffcf9a';
+      ctx.font = '700 13px "PingFang SC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('档', lg.x, lg.y - 27 + bob);
     }
 
     // 改件容器（精英哨戒炮掉落）
@@ -8360,6 +8505,10 @@
       ctx.fillStyle = '#57d0c3';
       ctx.fillText('遗物：' + (rel ? rel.name + ' · ' + rel.hud : build.relic), 26, 126);
     }
+    if (player.shield > 0) {
+      ctx.fillStyle = '#7dd3ff';
+      ctx.fillText('护盾涂层 ×' + player.shield + ' · 抵挡下一次伤害', 26, build.relic ? 146 : 126);
+    }
 
     // 武器槽：已解锁的武器按 K 循环，当前武器高亮。
     const slots = WEAPON_ORDER.filter(w => build.ownedWeapons.includes(w));
@@ -8506,9 +8655,16 @@
     };
   }
 
-  // 遗物条：首次开卡显示附带遗物；已有遗物时显示可替换候选，按 4 或点击替换。
+  // 遗物条：首次开卡显示附带遗物；已有遗物时显示两张候选，按 4 / 5 或点击对应半边替换。
   function relicStripRect() {
     return { x: W / 2 - 320, y: 552, w: 640, h: 96 };
+  }
+
+  function relicChipRect(index) {
+    const strip = relicStripRect();
+    const gap = 10;
+    const w = (strip.w - 20 - gap) / 2;
+    return { x: strip.x + 10 + index * (w + gap), y: strip.y + 28, w, h: strip.h - 36 };
   }
 
   function wrapText(text, x, y, maxW, lh) {
@@ -8589,42 +8745,72 @@
       ctx.fillText(String(i + 1), r.x + r.w - 43, r.y + 38);
     });
 
-    // 遗物条：首次开卡随改件附赠；已有遗物时可按 4 替换（只取改件则保留原遗物）
+    // 遗物条：首次开卡随改件附赠；已有遗物时给两张候选，按 4 / 5 或点击替换（只取改件则保留原遗物）
     const strip = relicStripRect();
     const relicY = strip.y;
     ctx.textAlign = 'center';
     if (rewardPanel.relic) {
       const relic = rewardPanel.relic;
+      const alt = rewardPanel.relicAlt;
       const taken = rewardPanel.relicTaken;
       const canReplace = !!build.relic && !taken;
       const autoFirst = !build.relic && !taken;
+      const takenRelic = relicById(rewardPanel.relicTakenId) || relic;
       ctx.fillStyle = taken ? 'rgba(18,28,24,.92)' : 'rgba(24,36,32,.96)';
       rr(strip.x, strip.y, strip.w, strip.h, 12);
       ctx.fill();
       ctx.strokeStyle = taken ? 'rgba(87,208,195,.4)' : '#57d0c3';
       ctx.lineWidth = 1.5;
       ctx.stroke();
-      ctx.fillStyle = '#a9eee3';
-      ctx.font = '600 16px "PingFang SC", sans-serif';
-      ctx.fillText((taken ? '已装备遗物：' : autoFirst ? '附带遗物：' : '可替换遗物：') + relic.name + ' · ' + relic.effect, W / 2, relicY + 28);
-      ctx.fillStyle = '#ff9a6a';
-      ctx.font = '600 14px "PingFang SC", sans-serif';
       if (taken) {
-        ctx.fillText('已装备：' + relic.name + '（' + relic.cost + '）', W / 2, relicY + 54);
+        ctx.fillStyle = '#a9eee3';
+        ctx.font = '600 16px "PingFang SC", sans-serif';
+        ctx.fillText('已装备遗物：' + takenRelic.name + ' · ' + takenRelic.effect, W / 2, relicY + 28);
+        ctx.fillStyle = '#ff9a6a';
+        ctx.font = '600 14px "PingFang SC", sans-serif';
+        ctx.fillText('代价：' + takenRelic.cost, W / 2, relicY + 54);
         ctx.fillStyle = '#9faa9f';
         ctx.font = '600 12px "PingFang SC", sans-serif';
         ctx.fillText('按 1 / 2 / 3 选取改件完成本次开卡', W / 2, relicY + 78);
-      } else if (canReplace) {
-        const cur = relicById(build.relic);
-        ctx.fillText('代价：' + relic.cost + ' · 按 4 替换当前「' + (cur ? cur.name : '无') + '」', W / 2, relicY + 54);
-        ctx.fillStyle = '#9faa9f';
-        ctx.font = '600 12px "PingFang SC", sans-serif';
-        ctx.fillText('按 4 / 点击此处只更换遗物 · 只选改件则保留原遗物', W / 2, relicY + 78);
-      } else {
+      } else if (autoFirst) {
+        ctx.fillStyle = '#a9eee3';
+        ctx.font = '600 16px "PingFang SC", sans-serif';
+        ctx.fillText('附带遗物：' + relic.name + ' · ' + relic.effect, W / 2, relicY + 28);
+        ctx.fillStyle = '#ff9a6a';
+        ctx.font = '600 14px "PingFang SC", sans-serif';
         ctx.fillText('代价：' + relic.cost + '（选取任意改件后同时生效）', W / 2, relicY + 54);
         ctx.fillStyle = '#9faa9f';
         ctx.font = '600 12px "PingFang SC", sans-serif';
         ctx.fillText('也可按 4 先单独装备遗物', W / 2, relicY + 78);
+      } else if (canReplace) {
+        const cur = relicById(build.relic);
+        ctx.fillStyle = '#a9eee3';
+        ctx.font = '600 13px "PingFang SC", sans-serif';
+        ctx.fillText('可替换遗物 · 二选一（只选改件则保留当前「' + (cur ? cur.name : '无') + '」）', W / 2, relicY + 20);
+        const opts = alt ? [relic, alt] : [relic];
+        opts.forEach((opt, i) => {
+          const r = alt ? relicChipRect(i) : { x: strip.x + 10, y: strip.y + 28, w: strip.w - 20, h: strip.h - 36 };
+          ctx.fillStyle = 'rgba(16,26,22,.9)';
+          rr(r.x, r.y, r.w, r.h, 8);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(87,208,195,.45)';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+          ctx.fillStyle = '#a9eee3';
+          ctx.font = '700 14px "PingFang SC", sans-serif';
+          ctx.fillText((i === 0 ? '4' : '5') + ' · ' + opt.name, r.x + r.w / 2, r.y + 19);
+          ctx.fillStyle = '#cfd8ce';
+          ctx.font = '600 11px "PingFang SC", sans-serif';
+          ctx.fillText(opt.short || opt.effect, r.x + r.w / 2, r.y + 38);
+          ctx.fillStyle = '#ff9a6a';
+          ctx.font = '600 11px "PingFang SC", sans-serif';
+          ctx.fillText('代价：' + opt.cost, r.x + r.w / 2, r.y + 56);
+        });
+      } else {
+        ctx.fillStyle = '#9faa9f';
+        ctx.font = '600 14px "PingFang SC", sans-serif';
+        const cur = relicById(build.relic);
+        ctx.fillText('遗物槽已占用：' + (cur ? cur.name : build.relic || '无'), W / 2, relicY + 36);
       }
     } else {
       ctx.fillStyle = '#9faa9f';
@@ -8760,6 +8946,45 @@
   }
 
   function drawOverlay() {
+    if (state === 'archive') {
+      ctx.fillStyle = '#07100d';
+      ctx.fillRect(0, 0, W, H);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#e9e5d9';
+      ctx.font = '700 36px "PingFang SC", sans-serif';
+      ctx.fillText('回声档案', W / 2, 92);
+      ctx.fillStyle = '#57d0c3';
+      ctx.font = '600 15px "PingFang SC", sans-serif';
+      ctx.fillText('已收录 ' + save.logs.length + ' / ' + ARCHIVE_LOGS.length + ' · 每关检查点附近各藏着一份旧世界记录', W / 2, 124);
+      ARCHIVE_LOGS.forEach((l, i) => {
+        const y = 168 + i * 82;
+        const got = save.logs.indexOf(l.id) >= 0;
+        ctx.fillStyle = got ? 'rgba(22,34,29,.94)' : 'rgba(13,19,17,.86)';
+        rr(W / 2 - 430, y, 860, 68, 10);
+        ctx.fill();
+        ctx.strokeStyle = got ? 'rgba(232,132,60,.72)' : 'rgba(120,140,130,.28)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.textAlign = 'left';
+        if (got) {
+          ctx.fillStyle = '#ffb066';
+          ctx.font = '700 16px "PingFang SC", sans-serif';
+          ctx.fillText((i + 1) + ' · ' + l.title, W / 2 - 410, y + 27);
+          ctx.fillStyle = '#cfd8ce';
+          ctx.font = '14px "PingFang SC", sans-serif';
+          ctx.fillText(l.text, W / 2 - 410, y + 52);
+        } else {
+          ctx.fillStyle = '#7f8c85';
+          ctx.font = '600 15px "PingFang SC", sans-serif';
+          ctx.fillText((i + 1) + ' · 未发现（第 ' + (l.level + 1) + ' 关 · 检查点附近）', W / 2 - 410, y + 40);
+        }
+      });
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#9faa9f';
+      ctx.font = '600 14px "PingFang SC", sans-serif';
+      ctx.fillText('按 Esc / T / Enter 返回标题', W / 2, H - 36);
+      return;
+    }
     if (state === 'play' && briefingT > 0) {
       drawBriefing();
       return;
@@ -8773,6 +8998,18 @@
     if (state === 'title') {
       drawTitleBackdrop();
       drawAssetProgress();
+      // 右上角：回声档案入口（按 T 或点击查看）
+      const ar = archiveLinkRect();
+      ctx.fillStyle = 'rgba(14,22,18,.75)';
+      rr(ar.x, ar.y, ar.w, ar.h, 8);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(232,132,60,.6)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#ffcf9a';
+      ctx.font = '600 13px "PingFang SC", sans-serif';
+      ctx.fillText('回声档案 ' + save.logs.length + ' / ' + ARCHIVE_LOGS.length + ' · T', ar.x + ar.w / 2, ar.y + 23);
       ctx.textAlign = 'center';
       ctx.fillStyle = '#e9e5d9';
       ctx.font = '700 54px "PingFang SC", sans-serif';
@@ -8787,7 +9024,7 @@
       ctx.fillRect(W / 2 - lineW / 2, 208, lineW, 2);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.36', W / 2, 238);
+      ctx.fillText('灰盒可玩原型 v0.37', W / 2, 238);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('三年前，一支救援队在禁区失联；白塔封锁了整片区域。', W / 2, 288);
@@ -9241,6 +9478,10 @@
     resume: { x: W / 2 - 180, y: 504, w: 360, h: 34 },
   };
 
+  function archiveLinkRect() {
+    return { x: W - 250, y: 18, w: 222, h: 34 };
+  }
+
   function startFromTitle() {
     if (state !== 'title') return false;
     levelIndex = clamp(selectedLevel, 0, LEVELS.length - 1);
@@ -9256,6 +9497,11 @@
     const p = toGame(e);
 
     if (state === 'title') {
+      if (pointInRect(p.x, p.y, archiveLinkRect())) {
+        state = 'archive';
+        sfx('card');
+        return;
+      }
       if (pointInRect(p.x, p.y, TITLE_UI.settings)) {
         openSettings('title');
         return;
@@ -9307,7 +9553,12 @@
     }
     if (state === 'reward') {
       if (rewardPanel.relic && !rewardPanel.relicTaken && pointInRect(p.x, p.y, relicStripRect())) {
-        takeRelic();
+        if (build.relic && rewardPanel.relicAlt) {
+          const strip = relicStripRect();
+          takeRelic(p.x < strip.x + strip.w / 2 ? 0 : 1);
+        } else {
+          takeRelic(0);
+        }
         return;
       }
       for (let i = 0; i < rewardPanel.cards.length; i += 1) {
@@ -9381,6 +9632,14 @@
   window.addEventListener('keydown', e => {
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
     resumeAudio();
+    if (state === 'archive') {
+      if (e.code === 'Escape' || e.code === 'KeyT' || e.code === 'Enter' || e.code === 'Space') {
+        state = 'title';
+        sfx('menuConfirm');
+      }
+      return;
+    }
+    if (state === 'title' && e.code === 'KeyT') { state = 'archive'; sfx('card'); return; }
     if (state === 'title' && e.code === 'KeyO') { openSettings('title'); return; }
     if (state === 'title' && e.code === 'KeyH') { cycleDifficulty(); return; }
     // 标题页：有中途快照时按 C 直接从上次的检查点续上
@@ -9430,7 +9689,8 @@
       if (e.code === 'Digit1' || e.code === 'Numpad1') { chooseReward(0); return; }
       if (e.code === 'Digit2' || e.code === 'Numpad2') { chooseReward(1); return; }
       if (e.code === 'Digit3' || e.code === 'Numpad3') { chooseReward(2); return; }
-      if (e.code === 'Digit4' || e.code === 'Numpad4') { takeRelic(); return; }
+      if (e.code === 'Digit4' || e.code === 'Numpad4') { takeRelic(0); return; }
+      if (e.code === 'Digit5' || e.code === 'Numpad5') { takeRelic(1); return; }
       if (e.code === 'KeyT') { rerollReward(); return; }
       return;
     }
@@ -9526,7 +9786,10 @@
     tryJump, roll, cycleStance, applyStance, canFit, shoot, switchWeapon, cycleAimMode, hurtPlayer,
     grantWeapon, weaponName, weaponAmmo, addWeaponAmmo, modTier, explodeAt, killEnemy,
     openReward, closeReward, chooseReward, rerollReward, takeRelic, healPlayer, dealRewardCards, nearReward,
-    collectPickup, relicById,
+    collectPickup, relicById, collectLog, nextRelicOffers,
+    get logs() { return logs; },
+    get archiveLogs() { return ARCHIVE_LOGS; },
+    get saveLogs() { return save.logs.slice(); },
     sfx, toggleMute, resumeAudio,
     openPause, movePause, activatePause, openSettings, moveSettings, adjustSetting, activateSettings,
     settingsValue, volumeGain, shakeOffset, layoutTouch,
@@ -9538,7 +9801,7 @@
     drawWorld, drawHUD, drawOverlay, drawPlayer,
     heroFrameName, bossPose, bossHitK, bossActionKey,
     get state() { return state; },
-    set state(v) { if (['title', 'play', 'ending', 'dead', 'win'].includes(v)) state = v; },
+    set state(v) { if (['title', 'play', 'ending', 'dead', 'win', 'archive'].includes(v)) state = v; },
     get player() { return player; },
     get boss() { return boss; },
     get enemies() { return enemies; },
