@@ -10,7 +10,7 @@ const ROOT = path.join(__dirname, '..');
 const PROTOTYPE = path.join(ROOT, 'prototype');
 const ASSETS = path.join(PROTOTYPE, 'assets');
 
-test('全部素材引用切换为 WebP：无残留 jpg 引用，67 张文件齐全且总体积受控', () => {
+test('全部素材引用切换为 WebP：无残留 jpg 引用，93 张单图 + 9 张图集齐全且总体积受控', () => {
   const src = fs.readFileSync(path.join(PROTOTYPE, 'game.js'), 'utf8');
   const jpgRefs = src.match(/assets\/[A-Za-z0-9._-]+\.jpg['"]/g) || [];
   assert.equal(jpgRefs.length, 0, '不应再引用 jpg 素材：' + jpgRefs.slice(0, 3).join(', '));
@@ -18,14 +18,14 @@ test('全部素材引用切换为 WebP：无残留 jpg 引用，67 张文件齐�
   const re = /assets\/[A-Za-z0-9._-]+\.webp/g;
   let m;
   while ((m = re.exec(src)) !== null) refs.add(m[0]);
-  assert.equal(refs.size, 76, '应正好引用 76 张 WebP 素材（67 张单图 + 9 张图集）：' + refs.size);
+  assert.equal(refs.size, 102, '应正好引用 102 张 WebP 素材（93 张单图 + 9 张图集）：' + refs.size);
   let total = 0;
   for (const rel of refs) {
     const file = path.join(PROTOTYPE, rel);
     assert.ok(fs.existsSync(file), '缺少 WebP 素材：' + rel);
     total += fs.statSync(file).size;
   }
-  assert.ok(total < 4.6 * 1024 * 1024, 'WebP 总体积应控制在 4.6 MB 以内，当前 ' + Math.round(total / 1024) + ' KB');
+  assert.ok(total < 6.2 * 1024 * 1024, 'WebP 总体积应控制在 6.2 MB 以内，当前 ' + Math.round(total / 1024) + ' KB');
   // 目录中不应再残留 jpg 位图
   const leftover = fs.readdirSync(ASSETS).filter(n => /\.jpe?g$/i.test(n));
   assert.equal(leftover.length, 0, 'assets 目录不应残留 jpg：' + leftover.slice(0, 3).join(', '));

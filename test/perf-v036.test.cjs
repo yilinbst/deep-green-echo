@@ -40,12 +40,12 @@ test('素材体积回归：全部位图引用存在，总体积受控，初始�
   }
   assert.ok(total < 7.6 * 1024 * 1024, '素材总体积应控制在 7.6 MB 以内，当前 ' + Math.round(total / 1024) + ' KB');
 
-  // 标题页只应直接请求：主角 13 帧 + 头像 4 张 + 标题主视觉 1 张 = 18 张
+  // 标题页只应直接请求：主角 19 帧（13 通用 + 6 分武器）+ 头像 4 张 + 标题主视觉 1 张 = 24 张
   const heroBlock = src.slice(src.indexOf('const HERO_FRAMES = {'), src.indexOf('const heroArt ='));
   const heroCount = (heroBlock.match(/assets\/hero-[\w-]+\.webp/g) || []).length;
   const titleCount = heroCount + 4 + 1;
-  assert.equal(heroCount, 13, '主角动作帧应为 13 张');
-  assert.equal(titleCount, 18);
+  assert.equal(heroCount, 19, '主角动作帧应为 19 张（13 通用 + 6 分武器）');
+  assert.equal(titleCount, 24);
   // 起始请求路径里不应再出现背景 / Boss / 敌人素材的预加载调用
   const initStart = src.lastIndexOf('// 初始化');
   const initBlock = src.slice(initStart, src.indexOf('requestAnimationFrame(frame);', initStart));

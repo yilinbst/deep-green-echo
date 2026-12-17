@@ -1,4 +1,9 @@
-/* 深绿回声 · 灰盒原型 v0.51
+/* 深绿回声 · 灰盒原型 v0.52
+ * v0.52：美术扩容 26 张——六台 Boss 各补一招专属蓄力 / 出招整帧（回响救援机横扫、铁啮钻头突进、
+ *        多臂重砸、门神冲撞、孵化心脉冲、回声领队冲锋，共 12 张，像素扫描标定核心 / 灯 / 钻头座 / 中央孔 / 面罩，
+ *        缺图回退通用动作帧）；八种敌人各补一张倒地残骸帧（死亡优先播放滑落定格 → 伏地余尘 → 淡出，
+ *        缺图回退竖条切片）；主角按霰弹 / 磁轨 / 榴弹补全站立与射击整帧 6 张（站 / 射直接换整帧，
+ *        不再叠程序化枪形）；图集同步扩容为 84 条映射（主角 19 帧 / 敌人 24 帧 / Boss 37 帧）。
  * v0.51：设置与输入体验——音效 / 音乐拆成两条完全独立的总线增益（各 0–5 档，互不影响，
  *        旧档 volume 自动迁移为 sfxVolume 与缺失的 musicVolume，存档升 v5）；按键设置新增「键盘 / 手柄」
  *        页签，手柄 8 个动作支持捕获改键、冲突互换与一键恢复默认；新增 PWA manifest、192 / 512 图标
@@ -143,7 +148,7 @@
 (() => {
   'use strict';
 
-  const GAME_VERSION = 'v0.51';
+  const GAME_VERSION = 'v0.52';
   const canvas = document.getElementById('game');
   const ctx = canvas.getContext('2d');
   const W = 1280;
@@ -5205,7 +5210,7 @@
 
   // v0.49 图集打包：主角 13 帧 / 4 张头像 / 16 张敌人帧（含攻击帧）合并为 3 张图集，
   // 运行时按矩形切片成独立 canvas 交给原抠底 / 受击帧管线；单张素材保留作图集加载失败的回退。
-  const ATLAS_MAP = {"assets/hero-crouch.webp":["assets/atlas-hero.webp",0,0,480,640],"assets/hero-fire-crouch.webp":["assets/atlas-hero.webp",480,0,480,640],"assets/hero-fire-jump.webp":["assets/atlas-hero.webp",960,0,480,640],"assets/hero-fire-prone.webp":["assets/atlas-hero.webp",1440,0,480,640],"assets/hero-fire-run.webp":["assets/atlas-hero.webp",0,640,480,640],"assets/hero-fire-stand.webp":["assets/atlas-hero.webp",480,640,480,640],"assets/hero-hurt.webp":["assets/atlas-hero.webp",960,640,480,640],"assets/hero-jump.webp":["assets/atlas-hero.webp",1440,640,480,640],"assets/hero-prone.webp":["assets/atlas-hero.webp",0,1280,480,640],"assets/hero-roll.webp":["assets/atlas-hero.webp",480,1280,480,640],"assets/hero-run-a.webp":["assets/atlas-hero.webp",960,1280,480,640],"assets/hero-run-b.webp":["assets/atlas-hero.webp",1440,1280,480,640],"assets/hero-stand.webp":["assets/atlas-hero.webp",0,1920,480,640],"assets/portrait-captain.webp":["assets/atlas-portrait.webp",0,0,320,320],"assets/portrait-company.webp":["assets/atlas-portrait.webp",320,0,320,320],"assets/portrait-hero.webp":["assets/atlas-portrait.webp",0,320,320,320],"assets/portrait-operator.webp":["assets/atlas-portrait.webp",320,320,320,320],"assets/enemy-cell-attack.webp":["assets/atlas-enemy.webp",0,0,512,512],"assets/enemy-cell.webp":["assets/atlas-enemy.webp",512,0,512,512],"assets/enemy-drone-attack.webp":["assets/atlas-enemy.webp",1024,0,512,512],"assets/enemy-drone.webp":["assets/atlas-enemy.webp",1536,0,512,512],"assets/enemy-researcher-attack.webp":["assets/atlas-enemy.webp",0,512,512,512],"assets/enemy-researcher.webp":["assets/atlas-enemy.webp",512,512,512,512],"assets/enemy-shield-attack.webp":["assets/atlas-enemy.webp",1024,512,512,512],"assets/enemy-shield.webp":["assets/atlas-enemy.webp",1536,512,512,512],"assets/enemy-sniper-attack.webp":["assets/atlas-enemy.webp",0,1024,512,512],"assets/enemy-sniper.webp":["assets/atlas-enemy.webp",512,1024,512,512],"assets/enemy-spitter-attack.webp":["assets/atlas-enemy.webp",1024,1024,512,512],"assets/enemy-spitter.webp":["assets/atlas-enemy.webp",1536,1024,512,512],"assets/enemy-turret-attack.webp":["assets/atlas-enemy.webp",0,1536,512,512],"assets/enemy-turret.webp":["assets/atlas-enemy.webp",512,1536,512,512],"assets/enemy-walker-attack.webp":["assets/atlas-enemy.webp",1024,1536,512,512],"assets/enemy-walker.webp":["assets/atlas-enemy.webp",1536,1536,512,512],"assets/boss-resonator-arm.webp":["assets/atlas-boss-resonator.webp",0,0,640,640],"assets/boss-resonator-body.webp":["assets/atlas-boss-resonator.webp",640,0,640,640],"assets/boss-resonator-idle.webp":["assets/atlas-boss-resonator.webp",1280,0,640,640],"assets/boss-resonator-stagger.webp":["assets/atlas-boss-resonator.webp",0,640,640,640],"assets/boss-resonator-strike.webp":["assets/atlas-boss-resonator.webp",640,640,640,640],"assets/boss-resonator-windup.webp":["assets/atlas-boss-resonator.webp",1280,640,640,640],"assets/boss-ironchew-body.webp":["assets/atlas-boss-ironchew.webp",0,0,640,640],"assets/boss-ironchew-strike.webp":["assets/atlas-boss-ironchew.webp",640,0,640,480],"assets/boss-ironchew-windup.webp":["assets/atlas-boss-ironchew.webp",0,640,640,480],"assets/boss-multiarm-arm.webp":["assets/atlas-boss-multiarm.webp",0,0,480,640],"assets/boss-multiarm-body.webp":["assets/atlas-boss-multiarm.webp",640,0,640,640],"assets/boss-multiarm-strike.webp":["assets/atlas-boss-multiarm.webp",0,640,640,640],"assets/boss-multiarm-windup.webp":["assets/atlas-boss-multiarm.webp",640,640,640,640],"assets/boss-gatekeeper-pod.webp":["assets/atlas-boss-gatekeeper.webp",0,0,480,640],"assets/boss-gatekeeper-shield.webp":["assets/atlas-boss-gatekeeper.webp",640,0,480,640],"assets/boss-gatekeeper-strike.webp":["assets/atlas-boss-gatekeeper.webp",0,640,640,480],"assets/boss-gatekeeper-windup.webp":["assets/atlas-boss-gatekeeper.webp",640,640,640,480],"assets/boss-hatchery-ring.webp":["assets/atlas-boss-hatchery.webp",0,0,640,640],"assets/boss-hatchery-strike.webp":["assets/atlas-boss-hatchery.webp",640,0,640,640],"assets/boss-hatchery-windup.webp":["assets/atlas-boss-hatchery.webp",0,640,640,640],"assets/boss-echo-body.webp":["assets/atlas-boss-echo.webp",0,0,480,640],"assets/boss-echo-idle.webp":["assets/atlas-boss-echo.webp",480,0,480,640],"assets/boss-echo-stagger.webp":["assets/atlas-boss-echo.webp",960,0,480,640],"assets/boss-echo-strike.webp":["assets/atlas-boss-echo.webp",0,640,480,640],"assets/boss-echo-windup.webp":["assets/atlas-boss-echo.webp",480,640,480,640]};
+  const ATLAS_MAP = {"assets/hero-crouch.webp":["assets/atlas-hero.webp",0,0,480,640],"assets/hero-fire-crouch.webp":["assets/atlas-hero.webp",480,0,480,640],"assets/hero-fire-jump.webp":["assets/atlas-hero.webp",960,0,480,640],"assets/hero-fire-prone.webp":["assets/atlas-hero.webp",1440,0,480,640],"assets/hero-fire-run.webp":["assets/atlas-hero.webp",0,640,480,640],"assets/hero-fire-stand.webp":["assets/atlas-hero.webp",480,640,480,640],"assets/hero-hurt.webp":["assets/atlas-hero.webp",960,640,480,640],"assets/hero-jump.webp":["assets/atlas-hero.webp",1440,640,480,640],"assets/hero-prone.webp":["assets/atlas-hero.webp",0,1280,480,640],"assets/hero-roll.webp":["assets/atlas-hero.webp",480,1280,480,640],"assets/hero-run-a.webp":["assets/atlas-hero.webp",960,1280,480,640],"assets/hero-run-b.webp":["assets/atlas-hero.webp",1440,1280,480,640],"assets/hero-stand.webp":["assets/atlas-hero.webp",0,1920,480,640],"assets/hero-shotgun-stand.webp":["assets/atlas-hero.webp",480,1920,480,640],"assets/hero-shotgun-fire.webp":["assets/atlas-hero.webp",960,1920,480,640],"assets/hero-rail-stand.webp":["assets/atlas-hero.webp",1440,1920,480,640],"assets/hero-rail-fire.webp":["assets/atlas-hero.webp",0,2560,480,640],"assets/hero-grenade-stand.webp":["assets/atlas-hero.webp",480,2560,480,640],"assets/hero-grenade-fire.webp":["assets/atlas-hero.webp",960,2560,480,640],"assets/portrait-captain.webp":["assets/atlas-portrait.webp",0,0,320,320],"assets/portrait-company.webp":["assets/atlas-portrait.webp",320,0,320,320],"assets/portrait-hero.webp":["assets/atlas-portrait.webp",0,320,320,320],"assets/portrait-operator.webp":["assets/atlas-portrait.webp",320,320,320,320],"assets/enemy-cell-attack.webp":["assets/atlas-enemy.webp",0,0,512,512],"assets/enemy-cell.webp":["assets/atlas-enemy.webp",512,0,512,512],"assets/enemy-drone-attack.webp":["assets/atlas-enemy.webp",1024,0,512,512],"assets/enemy-drone.webp":["assets/atlas-enemy.webp",1536,0,512,512],"assets/enemy-researcher-attack.webp":["assets/atlas-enemy.webp",0,512,512,512],"assets/enemy-researcher.webp":["assets/atlas-enemy.webp",512,512,512,512],"assets/enemy-shield-attack.webp":["assets/atlas-enemy.webp",1024,512,512,512],"assets/enemy-shield.webp":["assets/atlas-enemy.webp",1536,512,512,512],"assets/enemy-sniper-attack.webp":["assets/atlas-enemy.webp",0,1024,512,512],"assets/enemy-sniper.webp":["assets/atlas-enemy.webp",512,1024,512,512],"assets/enemy-spitter-attack.webp":["assets/atlas-enemy.webp",1024,1024,512,512],"assets/enemy-spitter.webp":["assets/atlas-enemy.webp",1536,1024,512,512],"assets/enemy-turret-attack.webp":["assets/atlas-enemy.webp",0,1536,512,512],"assets/enemy-turret.webp":["assets/atlas-enemy.webp",512,1536,512,512],"assets/enemy-walker-attack.webp":["assets/atlas-enemy.webp",1024,1536,512,512],"assets/enemy-walker.webp":["assets/atlas-enemy.webp",1536,1536,512,512],"assets/enemy-walker-dead.webp":["assets/atlas-enemy.webp",0,2048,512,512],"assets/enemy-spitter-dead.webp":["assets/atlas-enemy.webp",512,2048,512,512],"assets/enemy-turret-dead.webp":["assets/atlas-enemy.webp",1024,2048,512,512],"assets/enemy-drone-dead.webp":["assets/atlas-enemy.webp",1536,2048,512,512],"assets/enemy-researcher-dead.webp":["assets/atlas-enemy.webp",0,2560,512,512],"assets/enemy-cell-dead.webp":["assets/atlas-enemy.webp",512,2560,512,512],"assets/enemy-shield-dead.webp":["assets/atlas-enemy.webp",1024,2560,512,512],"assets/enemy-sniper-dead.webp":["assets/atlas-enemy.webp",1536,2560,512,512],"assets/boss-resonator-arm.webp":["assets/atlas-boss-resonator.webp",0,0,640,640],"assets/boss-resonator-body.webp":["assets/atlas-boss-resonator.webp",640,0,640,640],"assets/boss-resonator-idle.webp":["assets/atlas-boss-resonator.webp",1280,0,640,640],"assets/boss-resonator-stagger.webp":["assets/atlas-boss-resonator.webp",0,640,640,640],"assets/boss-resonator-strike.webp":["assets/atlas-boss-resonator.webp",640,640,640,640],"assets/boss-resonator-windup.webp":["assets/atlas-boss-resonator.webp",1280,640,640,640],"assets/boss-resonator-sweep-windup.webp":["assets/atlas-boss-resonator.webp",1920,0,640,640],"assets/boss-resonator-sweep-strike.webp":["assets/atlas-boss-resonator.webp",1920,640,640,640],"assets/boss-ironchew-body.webp":["assets/atlas-boss-ironchew.webp",0,0,640,640],"assets/boss-ironchew-windup.webp":["assets/atlas-boss-ironchew.webp",640,0,640,480],"assets/boss-ironchew-strike.webp":["assets/atlas-boss-ironchew.webp",1280,0,640,480],"assets/boss-ironchew-drill-windup.webp":["assets/atlas-boss-ironchew.webp",0,640,640,480],"assets/boss-ironchew-drill-strike.webp":["assets/atlas-boss-ironchew.webp",640,640,640,480],"assets/boss-multiarm-arm.webp":["assets/atlas-boss-multiarm.webp",0,0,480,640],"assets/boss-multiarm-body.webp":["assets/atlas-boss-multiarm.webp",640,0,640,640],"assets/boss-multiarm-windup.webp":["assets/atlas-boss-multiarm.webp",1280,0,640,640],"assets/boss-multiarm-strike.webp":["assets/atlas-boss-multiarm.webp",0,640,640,640],"assets/boss-multiarm-slam-windup.webp":["assets/atlas-boss-multiarm.webp",640,640,640,640],"assets/boss-multiarm-slam-strike.webp":["assets/atlas-boss-multiarm.webp",1280,640,640,640],"assets/boss-gatekeeper-pod.webp":["assets/atlas-boss-gatekeeper.webp",0,0,480,640],"assets/boss-gatekeeper-shield.webp":["assets/atlas-boss-gatekeeper.webp",640,0,480,640],"assets/boss-gatekeeper-windup.webp":["assets/atlas-boss-gatekeeper.webp",1280,0,640,480],"assets/boss-gatekeeper-strike.webp":["assets/atlas-boss-gatekeeper.webp",0,640,640,480],"assets/boss-gatekeeper-charge-windup.webp":["assets/atlas-boss-gatekeeper.webp",640,640,640,480],"assets/boss-gatekeeper-charge-strike.webp":["assets/atlas-boss-gatekeeper.webp",1280,640,640,480],"assets/boss-hatchery-ring.webp":["assets/atlas-boss-hatchery.webp",0,0,640,640],"assets/boss-hatchery-strike.webp":["assets/atlas-boss-hatchery.webp",640,0,640,640],"assets/boss-hatchery-windup.webp":["assets/atlas-boss-hatchery.webp",1280,0,640,640],"assets/boss-hatchery-pulse-windup.webp":["assets/atlas-boss-hatchery.webp",0,640,640,640],"assets/boss-hatchery-pulse-strike.webp":["assets/atlas-boss-hatchery.webp",640,640,640,640],"assets/boss-echo-body.webp":["assets/atlas-boss-echo.webp",0,0,480,640],"assets/boss-echo-idle.webp":["assets/atlas-boss-echo.webp",480,0,480,640],"assets/boss-echo-stagger.webp":["assets/atlas-boss-echo.webp",960,0,480,640],"assets/boss-echo-strike.webp":["assets/atlas-boss-echo.webp",1440,0,480,640],"assets/boss-echo-windup.webp":["assets/atlas-boss-echo.webp",0,640,480,640],"assets/boss-echo-dash-windup.webp":["assets/atlas-boss-echo.webp",480,640,480,640],"assets/boss-echo-dash-strike.webp":["assets/atlas-boss-echo.webp",960,640,480,640]};
 
   const atlasSheets = {};
   function loadOneImage(src, onok, onfail) {
@@ -5699,6 +5704,7 @@
       const floating = c.type === 'drone' || c.type === 'sniperDrone';
       const accent = CORPSE_COLOR[c.type] || '#b7e34a';
       const img = enemyArt[c.type] || null;
+      const deadImg = enemyDeadArt[c.type] || null;
       const ease = 1 - (1 - k) * (1 - k);
       const ringX = td ? c.x : c.x + c.w / 2;
       const ringY = td ? c.y - c.h * 0.22 : c.y + c.h;
@@ -5711,6 +5717,48 @@
       ctx.ellipse(ringX, ringY, (c.elite ? 26 : 14) + ease * (c.elite ? 48 : 30), 6 + ease * 10, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
+
+      // v0.52：倒地帧演出——击退滑落定格（0~0.18）→ 伏地残骸与余尘（0.18~0.66）→ 淡出。
+      if (deadImg) {
+        const dw = (td ? c.w * (c.elite ? 1.8 : 1.5) : c.w * (c.elite ? 1.85 : 1.55));
+        const dh = dw / (deadImg.width / deadImg.height);
+        const fade = 1 - clamp((k - 0.66) / 0.34, 0, 1);
+        const p = clamp(k / 0.18, 0, 1);
+        const settle = 1 - p;
+        const ax = td ? c.x : c.x + c.w / 2;
+        const ay = td ? c.y - 2 : c.y + c.h;
+        const flip = (c.facing || 1) < 0 ? -1 : 1;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, fade);
+        ctx.translate(ax + (td ? -c.dir : c.dir) * settle * 12, ay);
+        if (flip < 0) ctx.scale(-1, 1);
+        // 落地压扁：从略高略扁回落到贴地
+        const sx = 1 + settle * 0.08;
+        const sy = 1 - settle * 0.12;
+        ctx.scale(sx, sy);
+        try {
+          ctx.filter = 'brightness(' + (clamp(k / 0.18, 0, 1) > 0 ? (1.55 - (1 - settle) * 0.55) : 1.05).toFixed(2) + ')';
+        } catch (err3) { /* 忽略 */ }
+        ctx.drawImage(deadImg, -dw / 2, -dh, dw, dh);
+        ctx.restore();
+        // 倒地后扬起的余尘 / 孢子
+        const pt = clamp((k - 0.08) / 0.92, 0, 1);
+        if (pt > 0 && pt < 1) {
+          ctx.save();
+          for (let i = 0; i < 5; i += 1) {
+            const seed = c.seed + i * 1.7;
+            const px = ax + Math.sin(seed * 2.7) * dw * 0.34 + Math.sin(seed + pt * 3) * 6;
+            const py = (td ? ay : ringY) - 6 - pt * (12 + (i % 3) * 6);
+            ctx.globalAlpha = Math.max(0, (1 - pt) * 0.5);
+            ctx.fillStyle = accent;
+            ctx.beginPath();
+            ctx.arc(px, py, 1.6 + (i % 2) * 1.1, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+        continue;
+      }
 
       if (!img) {
         // 缺图回退：四块程序化碎片外抛下坠
@@ -7542,10 +7590,14 @@
     // 核心：跟着动作帧位移，蓄力时搏动更快；整帧待机 / 硬直按各自标定坐标叠加
     const bodyT = bossArt.echoBody ? echoPoseTransform(e) : null;
     const echoWholeKey = e.stagger > 0 ? 'echoStagger' : 'echoIdle';
-    const echoWholeCfg = !bossActionKey(e, 'echoWindup', 'echoStrike') && bossArt[echoWholeKey]
+    const echoActionKey = bossActionKey(e, 'echoWindup', 'echoStrike');
+    const echoWholeCfg = !echoActionKey && bossArt[echoWholeKey]
       ? BOSS_POSE_CFG[echoWholeKey] : null;
+    // 动作帧（含专属招式整帧）按各自标定的核心高度叠加光晕，保证视觉核心与判定带不脱节。
+    const echoActionCfg = echoActionKey && bossArt[echoActionKey] && BOSS_ACTION_CFG[echoActionKey]
+      ? BOSS_ACTION_CFG[echoActionKey] : null;
     const coreX = x + (bodyT ? bodyT.dx : 0);
-    const coreY = (echoWholeCfg ? echoWholeCfg.cy : bossCoreY(e)) + (bodyT ? bodyT.dy : 0);
+    const coreY = (echoWholeCfg ? echoWholeCfg.cy : echoActionCfg ? echoActionCfg.cy : bossCoreY(e)) + (bodyT ? bodyT.dy : 0);
     const pulse = 1 + Math.sin(elapsed * (bodyT && bodyT.pose === 'windup' ? 10 : 5)) * (bodyT && bodyT.pose === 'windup' ? 0.14 : 0.1);
     const glowGrad = ctx.createRadialGradient(coreX, coreY, 4, coreX, coreY, 56);
     glowGrad.addColorStop(0, p3 ? 'rgba(255,154,106,.5)' : 'rgba(169,238,227,.45)');
@@ -7859,11 +7911,23 @@
     shieldTrooper: { k: 0.698 },
     sniperDrone: { k: 0.953 },
   };
+  // 倒地帧（v0.52）：每种敌人一张倒地 / 残骸位图，死亡演出优先画倒地帧，缺图回退竖条切片。
+  const ENEMY_DEAD_SPRITES = {
+    walker: 'assets/enemy-walker-dead.webp',
+    spitter: 'assets/enemy-spitter-dead.webp',
+    turret: 'assets/enemy-turret-dead.webp',
+    drone: 'assets/enemy-drone-dead.webp',
+    researcher: 'assets/enemy-researcher-dead.webp',
+    linkCell: 'assets/enemy-cell-dead.webp',
+    shieldTrooper: 'assets/enemy-shield-dead.webp',
+    sniperDrone: 'assets/enemy-sniper-dead.webp',
+  };
   const enemyArt = {};
   const enemyHitArt = {};
   const enemyAttackArt = {};
+  const enemyDeadArt = {};
 
-  // 敌人素材首次进入战斗时加载一次（立绘 + 攻击帧）。
+  // 敌人素材首次进入战斗时加载一次（立绘 + 攻击帧 + 倒地帧）。
   let enemyArtRequested = false;
   function ensureEnemyArt() {
     if (enemyArtRequested) return;
@@ -7881,6 +7945,12 @@
       requestImage(ENEMY_ATTACK_SPRITES[type], img => {
         const keyed = keyOutImage(img);
         if (keyed) enemyAttackArt[type] = keyed;
+      });
+    });
+    Object.keys(ENEMY_DEAD_SPRITES).forEach(type => {
+      requestImage(ENEMY_DEAD_SPRITES[type], img => {
+        const keyed = keyOutImage(img);
+        if (keyed) enemyDeadArt[type] = keyed;
       });
     });
   }
@@ -8189,6 +8259,19 @@
     hatcheryStrike: 'assets/boss-hatchery-strike.webp',
     echoWindup: 'assets/boss-echo-windup.webp',
     echoStrike: 'assets/boss-echo-strike.webp',
+    // 专属招式整帧（v0.52）：六台 Boss 各一招在蓄力 / 出招阶段换用独立姿势图
+    resonatorSweepWindup: 'assets/boss-resonator-sweep-windup.webp',
+    resonatorSweepStrike: 'assets/boss-resonator-sweep-strike.webp',
+    ironchewDrillWindup: 'assets/boss-ironchew-drill-windup.webp',
+    ironchewDrillStrike: 'assets/boss-ironchew-drill-strike.webp',
+    multiarmSlamWindup: 'assets/boss-multiarm-slam-windup.webp',
+    multiarmSlamStrike: 'assets/boss-multiarm-slam-strike.webp',
+    gatekeeperChargeWindup: 'assets/boss-gatekeeper-charge-windup.webp',
+    gatekeeperChargeStrike: 'assets/boss-gatekeeper-charge-strike.webp',
+    hatcheryPulseWindup: 'assets/boss-hatchery-pulse-windup.webp',
+    hatcheryPulseStrike: 'assets/boss-hatchery-pulse-strike.webp',
+    echoDashWindup: 'assets/boss-echo-dash-windup.webp',
+    echoDashStrike: 'assets/boss-echo-dash-strike.webp',
   };
   const bossArt = {};
   const bossHitArt = {};
@@ -8210,6 +8293,19 @@
     hatcheryStrike: { s: 305, hole: [0.499, 0.497] },
     echoWindup: { h: 283, ax: 0.249, cy: -181.7, visor: [5.8, -236.6] },
     echoStrike: { h: 273, ax: 0.598, cy: -181.8, visor: [-20.2, -220.2] },
+    // v0.52 专属招式整帧：数值来自对 12 张新图的像素扫描（包围盒、核心 / 灯 / 孔 / 面罩坐标）。
+    resonatorSweepWindup: { h: 258, ax: 0.516, cy: -159.4, lamp: [22.9, -234.5], base: false, shadow: 112 },
+    resonatorSweepStrike: { h: 235, ax: 0.486, cy: -137.2, lamp: [26.9, -208.1], base: false, shadow: 112 },
+    ironchewDrillWindup: { w: 338, socket: [0.226, 0.616], lamp: [20.4, -153.8] },
+    ironchewDrillStrike: { w: 368, socket: [0.166, 0.561], lamp: [23.2, -134.7] },
+    multiarmSlamWindup: { h: 252, ax: 0.43, core: [0, -95.9], bar: [61, -189], shadow: 112 },
+    multiarmSlamStrike: { h: 198, ax: 0.503, core: [0, -108.1], bar: [58, -178], shadow: 112 },
+    gatekeeperChargeWindup: { h: 215, ax: 0.5, coreSide: 46.5, coreY: -150.5 },
+    gatekeeperChargeStrike: { h: 215, ax: 0.5, coreSide: 48.8, coreY: -150.5 },
+    hatcheryPulseWindup: { s: 296, hole: [0.503, 0.493] },
+    hatcheryPulseStrike: { s: 305, hole: [0.496, 0.503] },
+    echoDashWindup: { h: 255, ax: 0.523, cy: -137.4, visor: [-55.3, -208.4] },
+    echoDashStrike: { h: 245, ax: 0.549, cy: -137.7, visor: [-33.6, -186.1] },
   };
 
   // 待机 / 硬直整帧标定（v0.44 试点：回响救援机）：与动作帧同一套锚点规则，
@@ -8228,12 +8324,22 @@
 
   // 每台 Boss 只在自己的关卡加载对应拆件与动作帧，避免开局一次性拉满 23 张。
   const BOSS_ART_BY_KIND = {
-    resonator: ['resonatorBody', 'resonatorArm', 'resonatorIdle', 'resonatorStagger', 'resonatorWindup', 'resonatorStrike'],
-    ironchew: ['ironchewBody', 'ironchewWindup', 'ironchewStrike'],
-    multiarm: ['multiarmBody', 'multiarmArm', 'multiarmWindup', 'multiarmStrike'],
-    gatekeeper: ['gatekeeperPod', 'gatekeeperShield', 'gatekeeperWindup', 'gatekeeperStrike'],
-    hatchery: ['hatcheryRing', 'hatcheryWindup', 'hatcheryStrike'],
-    echoLeader: ['echoBody', 'echoIdle', 'echoStagger', 'echoWindup', 'echoStrike'],
+    resonator: ['resonatorBody', 'resonatorArm', 'resonatorIdle', 'resonatorStagger', 'resonatorWindup', 'resonatorStrike', 'resonatorSweepWindup', 'resonatorSweepStrike'],
+    ironchew: ['ironchewBody', 'ironchewWindup', 'ironchewStrike', 'ironchewDrillWindup', 'ironchewDrillStrike'],
+    multiarm: ['multiarmBody', 'multiarmArm', 'multiarmWindup', 'multiarmStrike', 'multiarmSlamWindup', 'multiarmSlamStrike'],
+    gatekeeper: ['gatekeeperPod', 'gatekeeperShield', 'gatekeeperWindup', 'gatekeeperStrike', 'gatekeeperChargeWindup', 'gatekeeperChargeStrike'],
+    hatchery: ['hatcheryRing', 'hatcheryWindup', 'hatcheryStrike', 'hatcheryPulseWindup', 'hatcheryPulseStrike'],
+    echoLeader: ['echoBody', 'echoIdle', 'echoStagger', 'echoWindup', 'echoStrike', 'echoDashWindup', 'echoDashStrike'],
+  };
+
+  // v0.52：Boss 专属招式整帧映射——只在蓄力 / 出招阶段生效；对应图未加载时自动回退通用动作帧。
+  const BOSS_MOVE_ART = {
+    resonator: { sweep: { windup: 'resonatorSweepWindup', strike: 'resonatorSweepStrike' } },
+    ironchew: { drill: { windup: 'ironchewDrillWindup', strike: 'ironchewDrillStrike' } },
+    multiarm: { slam: { windup: 'multiarmSlamWindup', strike: 'multiarmSlamStrike' } },
+    gatekeeper: { charge: { windup: 'gatekeeperChargeWindup', strike: 'gatekeeperChargeStrike' } },
+    hatchery: { pulse: { windup: 'hatcheryPulseWindup', strike: 'hatcheryPulseStrike' } },
+    echoLeader: { dash: { windup: 'echoDashWindup', strike: 'echoDashStrike' } },
   };
   const bossArtRequested = {};
 
@@ -8282,9 +8388,15 @@
   // 受击瞬间不换回拆件，只把当前动作帧换成高亮受击帧；硬直与待机仍走拆件姿态。
   function bossActionKey(e, windupKey, strikeKey) {
     if (e.stagger > 0) return null;
-    if (e.action === 'tele') return windupKey;
-    if (e.action === 'recover' || e.charging > 0) return strikeKey;
-    return null;
+    const phase = e.action === 'tele' ? 'windup' : (e.action === 'recover' || e.charging > 0) ? 'strike' : null;
+    if (!phase) return null;
+    // v0.52：优先用该 Boss 该招式的专属整帧，缺图时回退到通用蓄力 / 出招帧。
+    const move = BOSS_MOVE_ART[e.bossKind] && BOSS_MOVE_ART[e.bossKind][e.attack];
+    if (move) {
+      const key = move[phase];
+      if (key && bossArt[key]) return key;
+    }
+    return phase === 'windup' ? windupKey : strikeKey;
   }
 
   function bossActionArt(e, windupKey, strikeKey) {
@@ -9087,6 +9199,22 @@
     fireCrouch: { src: 'assets/hero-fire-crouch.webp', h: 1.04, ax: 0.47, mz: [0.905, 0.26] },
     fireProne: { src: 'assets/hero-fire-prone.webp', mode: 'w', w: 3.1, ax: 0.5, mz: [0.985, 0.425], flash: true },
   };
+  const HERO_WEAPON_FRAMES = {
+    // v0.52：分武器整帧（霰弹 / 磁轨 / 榴弹各站姿与射击两帧），枪身直接画在图里，不再叠程序化外形。
+    // h 按旧站 / 射帧的人物高度等比换算，ax 为脚底锚点，mz 为枪口归一化坐标。
+    shotgun: {
+      stand: { src: 'assets/hero-shotgun-stand.webp', h: 1.073, ax: 0.388, mz: [0.986, 0.329] },
+      fire: { src: 'assets/hero-shotgun-fire.webp', h: 1.117, ax: 0.444, mz: [0.986, 0.209] },
+    },
+    rail: {
+      stand: { src: 'assets/hero-rail-stand.webp', h: 1.223, ax: 0.30, mz: [0.986, 0.25] },
+      fire: { src: 'assets/hero-rail-fire.webp', h: 1.164, ax: 0.428, mz: [0.985, 0.15] },
+    },
+    grenade: {
+      stand: { src: 'assets/hero-grenade-stand.webp', h: 1.128, ax: 0.447, mz: [0.983, 0.30] },
+      fire: { src: 'assets/hero-grenade-fire.webp', h: 1.129, ax: 0.454, mz: [0.985, 0.188] },
+    },
+  };
   const heroArt = { ready: false, keyed: null, frames: {}, hits: {} };
   let heroArtOn = true;
 
@@ -9183,6 +9311,18 @@
           heroArt.keyed = keyed;
           heroArt.ready = true;
         }
+      });
+    });
+    Object.keys(HERO_WEAPON_FRAMES).forEach(wp => {
+      Object.keys(HERO_WEAPON_FRAMES[wp]).forEach(mode => {
+        const cfg = HERO_WEAPON_FRAMES[wp][mode];
+        const key = wp + (mode === 'stand' ? 'Stand' : 'Fire');
+        requestImage(cfg.src, img => {
+          const keyed = keyOutImage(img);
+          if (!keyed) return;
+          heroArt.frames[key] = { img: keyed, cfg };
+          heroArt.hits[key] = makeHitFrame(keyed);
+        });
       });
     });
   }
@@ -9334,10 +9474,21 @@
     return 'stand';
   }
 
+  // 分武器整帧只接管站立待机 / 站立射击两帧；跑动、跳跃、蹲卧与翻滚仍用通用帧 + 程序化枪形。
+  function heroDedicatedKey(baseName) {
+    if (baseName !== 'stand' && baseName !== 'fireStand') return null;
+    if (!HERO_WEAPON_FRAMES[weapon]) return null;
+    const key = weapon + (baseName === 'stand' ? 'Stand' : 'Fire');
+    return heroArt.frames[key] ? key : null;
+  }
+
   function drawHeroSprite() {
     const p = player;
-    const name = heroFrameName(p);
-    const frame = heroArt.frames[name] || heroArt.frames.stand;
+    const baseName = heroFrameName(p);
+    const dedicatedKey = heroDedicatedKey(baseName);
+    const name = dedicatedKey || baseName;
+    const dedicated = !!dedicatedKey;
+    const frame = heroArt.frames[name] || heroArt.frames[baseName] || heroArt.frames.stand;
     if (!frame) return false;
     const cfg = frame.cfg;
     const ratio = frame.img.width / frame.img.height;
@@ -9401,12 +9552,12 @@
     ctx.rotate(lean);
     ctx.scale(p.facing, 1);
     ctx.drawImage(img, -ax, -h, w, h);
-    if (name !== 'hurt' && name !== 'roll') drawHeroWeaponOverlay(cfg, name, w, h, ax);
+    if (!dedicated && name !== 'hurt' && name !== 'roll') drawHeroWeaponOverlay(cfg, name, w, h, ax);
     if (p.muzzle > 0 && !cfg.flash) {
-      // 射击帧按标定的枪口坐标补闪光；其余帧沿用原来的固定位置，形状随当前武器变化
+      // 射击帧按标定的枪口坐标补闪光；分武器整帧的枪口已在图里，不再叠加武器延伸偏移
       const mx = cfg.mz ? -ax + w * cfg.mz[0] : ax + w * 0.4;
       const my = cfg.mz ? -h + h * cfg.mz[1] : -h * (name === 'crouch' ? 0.46 : 0.56);
-      const extra = HERO_WEAPON_SHAPE[weapon] ? HERO_WEAPON_SHAPE[weapon].flash : 0;
+      const extra = dedicated ? 0 : (HERO_WEAPON_SHAPE[weapon] ? HERO_WEAPON_SHAPE[weapon].flash : 0);
       drawMuzzleFlash(mx + extra, my);
     }
     ctx.restore();
@@ -11459,7 +11610,14 @@
     isTopdown, levelHeight, updateTopdown, pushOutOfBlocks, topdownShot,
     startFromTitle, unlockedLevels, levelPillRect, musicUpdate, currentTheme, showBriefing,
     drawWorld, drawHUD, drawOverlay, drawPlayer,
-    heroFrameName, heroWeaponAnchor, drawHeroWeaponOverlay, drawCorpses, drawBossDeath,
+    heroFrameName, heroWeaponAnchor, drawHeroWeaponOverlay, drawCorpses, drawBossDeath, heroDedicatedKey,
+    get heroWeaponFrames() { return HERO_WEAPON_FRAMES; },
+    get heroFrameKeys() { return Object.keys(heroArt.frames); },
+    get enemyDeadSprites() { return ENEMY_DEAD_SPRITES; },
+    get enemyDeadKeys() { return Object.keys(enemyDeadArt); },
+    get bossLoadedKeys() { return Object.keys(bossArt); },
+    get bossMoveArt() { return BOSS_MOVE_ART; },
+    get bossActionCfg() { return BOSS_ACTION_CFG; },
     get corpses() { return corpses; },
     get bossDeath() { return bossDeath; },
     get heroIdleMuzzle() { return HERO_IDLE_MUZZLE; },
