@@ -68,8 +68,8 @@ test('素材持续失败：重试 2 次后放弃并标记完成，不抛错', ()
 
 test('CI 与离线缓存配置：workflow 跑语法检查与全量测试，Service Worker 注册与缓存策略存在', () => {
   const ci = fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8');
-  assert.ok(ci.includes('node --check prototype/game.js'), 'CI 应做语法检查');
-  assert.ok(ci.includes('node --test test/'), 'CI 应跑全量回归测试');
+  assert.ok(ci.includes('npm run check') || ci.includes('node --check prototype/game.js'), 'CI 应做语法检查');
+  assert.ok(ci.includes('npm test') || ci.includes('node --test test/'), 'CI 应跑全量回归测试');
   assert.ok(ci.includes('actions/checkout@v4') && ci.includes('actions/setup-node@v4'));
 
   const swPath = path.join(ROOT, 'prototype/sw.js');
