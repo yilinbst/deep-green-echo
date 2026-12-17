@@ -1,4 +1,8 @@
-/* 深绿回声 · 灰盒原型 v0.43
+/* 深绿回声 · 灰盒原型 v0.44
+ * v0.44：Boss 待机 / 硬直整帧试点——回响救援机新增两张整幅位图（待机：折臂悬浮；硬直：机体歪斜开裂、
+ *        双臂下垂、顶灯熄灭、核心冒烟），像素扫描标定高度 / 锚点 / 核心 / 顶灯 / 阴影；
+ *        待机与硬直不再用拆件拼摆，蓄力与出招仍走原动作帧，受击换同画幅高亮帧，缺图自动回退拆件分支；
+ *        程序化核心、探照灯补光、核心过热环与横扫预警仍由代码绘制，判定不变。
  * v0.43：工程收尾——新增 GitHub Actions CI（语法检查 + 全量回归测试）；素材加载失败自动重试 2 次
  *        （带防缓存参数，进度只记一次，持续失败才放弃并回退程序化绘制）；注册 Service Worker
  *        对页面壳与访问过的素材做网络优先 + 离线缓存，首次访问后断网也能进入游戏。
@@ -7841,6 +7845,9 @@
     gatekeeperShield: 'assets/boss-gatekeeper-shield.jpg',
     hatcheryRing: 'assets/boss-hatchery-ring.jpg',
     echoBody: 'assets/boss-echo-body.jpg',
+    // 整帧待机 / 硬直位图（v0.44 试点）：回响救援机两张整幅图，待机与硬直不再靠拆件拼摆
+    resonatorIdle: 'assets/boss-resonator-idle.jpg',
+    resonatorStagger: 'assets/boss-resonator-stagger.jpg',
     // 逐帧动作位图（v0.33）：六台 Boss 各两张整幅整图——蓄力（windup）与出招（strike）
     resonatorWindup: 'assets/boss-resonator-windup.jpg',
     resonatorStrike: 'assets/boss-resonator-strike.jpg',
@@ -7877,9 +7884,19 @@
     echoStrike: { h: 273, ax: 0.598, cy: -181.8, visor: [-20.2, -220.2] },
   };
 
-  // 每台 Boss 只在自己的关卡加载对应拆件与动作帧，避免开局一次性拉满 21 张。
+  // 待机 / 硬直整帧标定（v0.44 试点：回响救援机）：与动作帧同一套锚点规则，
+  // 数值来自两张 640 图的像素扫描（洋红抠底包围盒、红色顶灯质心、核心暗孔质心），
+  // 让程序化核心与探照灯补光仍压在图里的孔位 / 灯位上。
+  //   h：绘制高度（底边贴 Boss 脚底 e.y）；ax：核心水平锚点在包围盒内的比例；
+  //   cy / lamp：核心与顶灯的局部坐标（相对 e.y）；shadow：脚下阴影宽度。
+  const BOSS_POSE_CFG = {
+    resonatorIdle: { h: 252, ax: 0.497, cy: -132, lamp: [0.8, -237.2], shadow: 94 },
+    resonatorStagger: { h: 230, ax: 0.579, cy: -139, lamp: [-36.9, -206.9], shadow: 82 },
+  };
+
+  // 每台 Boss 只在自己的关卡加载对应拆件与动作帧，避免开局一次性拉满 23 张。
   const BOSS_ART_BY_KIND = {
-    resonator: ['resonatorBody', 'resonatorArm', 'resonatorWindup', 'resonatorStrike'],
+    resonator: ['resonatorBody', 'resonatorArm', 'resonatorIdle', 'resonatorStagger', 'resonatorWindup', 'resonatorStrike'],
     ironchew: ['ironchewBody', 'ironchewWindup', 'ironchewStrike'],
     multiarm: ['multiarmBody', 'multiarmArm', 'multiarmWindup', 'multiarmStrike'],
     gatekeeper: ['gatekeeperPod', 'gatekeeperShield', 'gatekeeperWindup', 'gatekeeperStrike'],
@@ -7976,16 +7993,29 @@
     const squash = act ? 1 : pose === 'windup' ? 0.96 : pose === 'strike' ? 1.03 : pose === 'stagger' ? 0.94 : 1;
     const body = bossFrameArt('resonatorBody', e);
     const arm = bossFrameArt('resonatorArm', e);
+    // 待机 / 硬直整帧（v0.44 试点）：蓄力 / 出招仍用动作帧，其余姿态优先画整幅待机或硬直图；
+    // 缺图时自动落回拆件分支，受击瞬间换同画幅高亮帧。
+    const poseKey = e.stagger > 0 ? 'resonatorStagger' : 'resonatorIdle';
+    const whole = !act && bossArt[poseKey] ? { key: poseKey, cfg: BOSS_POSE_CFG[poseKey] } : null;
+    const bobY = whole && pose === 'idle' ? Math.sin(elapsed * 1.6) * 1.8 : 0;
     let coreY = -132;
     let lampPos = [0, -233];
     ctx.save();
-    groundShadow(x, y + 6, act ? cfg.shadow : 80 + (pose === 'windup' ? 6 : 0), 0.34);
-    ctx.translate(x, y + bodyY);
+    groundShadow(x, y + 6, act ? cfg.shadow : whole ? whole.cfg.shadow : 80 + (pose === 'windup' ? 6 : 0), 0.34);
+    ctx.translate(x, y + bodyY + bobY);
     ctx.rotate(lean);
     if (squash !== 1) ctx.scale(1 + (1 - squash) * 0.5, squash);
     if (pose === 'hit') ctx.translate(Math.sin(elapsed * 85) * 3 * hitK, 0);
 
-    if (act) {
+    if (whole) {
+      const wcfg = whole.cfg;
+      const img = bossFrameArt(whole.key, e);
+      const h = wcfg.h;
+      const w = h * (img.width / img.height);
+      ctx.drawImage(img, -w * wcfg.ax, -h, w, h);
+      coreY = wcfg.cy;
+      lampPos = wcfg.lamp;
+    } else if (act) {
       const h = cfg.h;
       const w = h * (act.img.width / act.img.height);
       // 蓄力帧画面自带底座；出招帧画面只有悬浮机体，补画程序化底座承托
@@ -8063,8 +8093,8 @@
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    // 头部探照灯：图里是红灯，补一层光晕让它真的在发亮
-    glowBall(lampPos[0], lampPos[1], 7, '#ff7a5c', 0.5);
+    // 头部探照灯：图里是红灯，补一层光晕让它真的在发亮（硬直整帧的灯熄灭，只留很弱余光）
+    glowBall(lampPos[0], lampPos[1], 7, '#ff7a5c', pose === 'stagger' ? 0.16 : 0.5);
 
     // 核心过热：可反击窗口
     if (e.vulnerable > 0) {
@@ -10029,7 +10059,7 @@
       ctx.fillRect(W / 2 - lineW / 2, 208, lineW, 2);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.43', W / 2, 238);
+      ctx.fillText('灰盒可玩原型 v0.44', W / 2, 238);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('三年前，一支救援队在禁区失联；白塔封锁了整片区域。', W / 2, 288);
@@ -10932,6 +10962,9 @@
     get bossDeath() { return bossDeath; },
     get heroIdleMuzzle() { return HERO_IDLE_MUZZLE; },
     get heroWeaponShape() { return HERO_WEAPON_SHAPE; },
+    get bossArtKeys() { return Object.keys(BOSS_ART); },
+    get bossPoseCfg() { return BOSS_POSE_CFG; },
+    get bossArtByKind() { return BOSS_ART_BY_KIND; },
     bossPose, bossHitK, bossActionKey,
     get state() { return state; },
     set state(v) { if (['title', 'play', 'ending', 'dead', 'win', 'archive'].includes(v)) state = v; },
