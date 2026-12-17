@@ -1,4 +1,9 @@
-/* 深绿回声 · 灰盒原型 v0.38
+/* 深绿回声 · 灰盒原型 v0.39
+ * v0.39：玩法补完——新增战术支援「救援信标」（F / 触屏「援」部署，持续 8 秒，每 0.75 秒脉冲清除范围内敌弹
+ *        并灼烧附近敌人 1 点，冷却 24 秒，HUD 显示就绪 / 运行中 / 冷却）；六关各新增一处特殊奖励事件
+ *        （感染救援舱 pod / 公司军需箱 crate / 隐藏救援信号 signal），位于最后一个检查点左侧，
+ *        靠近按 E 或点击触发：救援舱回血 +1 护盾并唤醒两只感染体，军需箱免费开一次改件三选一，
+ *        救援信号回满生命 +1 护盾并把当前武器升 1 级（不超过 MK III）。
  * v0.38：美术统一——俯视关敌人接入位图立绘 / 受击帧 / 攻击帧（缺图回退矢量圆点）；新增程序化武器 / 改件家族 /
  *        遗物图标（HUD 武器与遗物行、改件卡面徽章、遗物二选一芯片），不额外引入素材；四把武器的枪口闪光
  *        按武器改成不同形状与配色（步枪短刺 / 霰弹扇瓣 / 磁轨光束 / 榴弹烟团）。
@@ -91,9 +96,9 @@
  * v0.3：第一关完整段落，含双检查点、Boss 前整备与「回响救援机」两阶段战。
  * v0.2：默认辅助锁定 + 手动射击；V 切换 辅助 / 全自动 / 关闭。
  * 目标：只验证核心手感，不接正式美术。
- * 键盘：A/D 移动，Space 跳，Shift 翻滚，S 蹲/卧，J 射击，K 切枪，E 开改件，M 静音，R 重开，P 暂停；B/N/G/L Boss、改件与关卡调试
+ * 键盘：A/D 移动，Space 跳，Shift 翻滚，S 蹲/卧，J 射击，K 切枪，E 开改件/事件，F 救援信标，M 静音，R 重开，P 暂停；B/N/G/L Boss、改件与关卡调试
  * 手柄：左摇杆移动，A 跳，B 翻滚，X 射击，Y 切枪，LB 蹲，RB 索敌
- * 触屏：左下摇杆，右下跳跃/翻滚/蹲伏/切枪/射击
+ * 触屏：左下摇杆，右下跳跃/翻滚/蹲伏/切枪/射击/支援
  */
 (() => {
   'use strict';
@@ -785,6 +790,10 @@
   let blankTagUsed = false;  // 空白身份牌：本关是否已触发过复起
   let dropPity = 0;          // 普通敌人掉落保底计数：连续未掉落次数
   let logs = [];             // 当前关的回声档案收集点
+  let events = [];           // 当前关的特殊奖励事件（救援舱 / 军需箱 / 救援信号）
+  let beacon = null;         // 战术支援「救援信标」：{ x, y, t, pulseT }
+  const SUPPORT_CD = 24;
+  const SUPPORT_DURATION = 8;
   let camera = { x: 0, y: 0 };
   let shake = 0;
   let deadTimer = 0;
@@ -1201,6 +1210,7 @@
     { id: 'roll', x: 1054, y: 654, r: 46, label: '滚', act: () => roll() },
     { id: 'stance', x: 958, y: 612, r: 42, label: '蹲', act: () => cycleStance() },
     { id: 'switch', x: 958, y: 516, r: 38, label: '枪', act: () => switchWeapon() },
+    { id: 'support', x: 1062, y: 516, r: 36, label: '援', act: () => deploySupport() },
     { id: 'fire', x: 1164, y: 494, r: 40, label: '射', act: () => { manualFire = 0.18; } },
   ];
   let touchButtons = [];
@@ -1346,6 +1356,25 @@
     { id: 'log-5', level: 4, title: '领队录音片段', text: '「小陆，如果你听到这个……别来救我。记住，先救人，再完成任务。」' },
     { id: 'log-6', level: 5, title: '塔顶值班表', text: '最后一行写着：值班人 白塔代表；备注 循环维持中。' },
   ];
+
+  // 特殊奖励事件（v0.39）：每关一处，默认在本关最后一个检查点左侧 120 px，
+  // 个别关卡用 offset 微调，避开补给拾取点与 Boss 战场入口。
+  //   pod 感染救援舱：回血 + 护盾，但会唤醒 2 只迅猎体；
+  //   crate 公司军需箱：免费开一次额外的改件三选一；
+  //   signal 隐藏救援信号：回应后回满生命、护盾 +1，并把当前武器升 1 级（不超过 MK III）。
+  const EVENT_DEFS = [
+    { id: 'ev-1', level: 0, type: 'pod', offset: -70 },
+    { id: 'ev-2', level: 1, type: 'crate', offset: -45 },
+    { id: 'ev-3', level: 2, type: 'signal' },
+    { id: 'ev-4', level: 3, type: 'pod' },
+    { id: 'ev-5', level: 4, type: 'crate' },
+    { id: 'ev-6', level: 5, type: 'signal', offset: -260 },
+  ];
+  const EVENT_LABEL = {
+    pod: { char: '舱', color: '#7dd3ff', hint: '按 E 开启感染救援舱' },
+    crate: { char: '箱', color: '#ffb066', hint: '按 E 打开公司军需箱' },
+    signal: { char: '讯', color: '#a9eee3', hint: '按 E 回应救援信号' },
+  };
 
   let briefingT = 0;
   let briefingIndex = 0;
@@ -1579,7 +1608,7 @@
       hp: 5, maxHp: 5, invuln: 0, fireCd: 0, rollTime: 0, rollCd: 0,
       rollDir: 1, stanceCd: 0, preStance: 'stand', muzzle: 0, firePose: 0, hurtT: 0,
       surplus: 0, guardWindow: 0, guardCd: 0, moveAngle: 0, rollAngle: 0, shield: 0,
-      echoReady: false, echoCd: 0, qdLeft: 0, qdBonus: 0,
+      echoReady: false, echoCd: 0, qdLeft: 0, qdBonus: 0, supportCd: 0,
     };
     enemies = makeEnemies();
     bullets = [];
@@ -1595,6 +1624,15 @@
         taken: save.logs.indexOf(l.id) >= 0,
       };
     });
+    // 本关特殊奖励事件：默认放在最后一个检查点左侧 120 px（EVENT_DEFS.offset 可覆盖）
+    events = EVENT_DEFS.filter(ev => ev.level === levelIndex).map(ev => {
+      const cps = level.checkpoints || [];
+      const cp = cps[cps.length - 1] || cps[0] || { x: 420, y: GROUND_Y };
+      const cy = cp.y === undefined ? GROUND_Y : cp.y;
+      const dx = ev.offset === undefined ? -120 : ev.offset;
+      return { id: ev.id, type: ev.type, x: cp.x + dx, y: cy, opened: false };
+    });
+    beacon = null;
     dropPity = 0;
     checkpoints = level.checkpoints.map(c => ({
       x: c.x, y: c.y === undefined ? GROUND_Y : c.y, active: false,
@@ -2887,9 +2925,10 @@
 
   function closeReward() {
     if (state !== 'reward' || !rewardPanel) return false;
+    const wasEvent = !!rewardPanel.event;
     rewardPanel = null;
     state = 'play';
-    showToast('改件容器留在原地 · 靠近按 E 再开');
+    showToast(wasEvent ? '军需箱留在原地 · 靠近按 E 再开' : '改件容器留在原地 · 靠近按 E 再开');
     return true;
   }
 
@@ -2916,7 +2955,8 @@
       rewardPanel.relicTaken = true;
       rewardPanel.relicTakenId = rewardPanel.relic.id;
     }
-    if (rewardNode) rewardNode.opened = true;
+    if (rewardPanel.event) rewardPanel.event.opened = true;
+    else if (rewardNode) rewardNode.opened = true;
     rewardPanel = null;
     state = 'play';
     // 任意家族升到 III 级即解锁「改件工程师」
@@ -2974,6 +3014,121 @@
           : it.type === 'weapon' ? '#9ad8ff' : '#7dffb0';
     burst(it.x, it.y - 30, pickColor, 12, 160);
     supplyPulse();
+  }
+
+  // ---------- 战术支援「救援信标」与特殊奖励事件（v0.39） ----------
+  // 救援信标：F / 触屏「援」部署，持续 8 秒，每 0.75 秒释放脉冲清除范围内敌弹并灼烧敌人，冷却 24 秒。
+  function deploySupport() {
+    if (state !== 'play' || !player) return false;
+    if (beacon) return false;
+    if (player.supportCd > 0) {
+      showToast('救援信标冷却中 · 还需 ' + Math.ceil(player.supportCd) + ' 秒');
+      sfx('empty');
+      return false;
+    }
+    beacon = {
+      x: player.x,
+      y: isTopdown() ? player.y : GROUND_Y,
+      t: SUPPORT_DURATION,
+      pulseT: 0.25,
+    };
+    player.supportCd = SUPPORT_CD;
+    sfx('card');
+    burst(beacon.x, isTopdown() ? beacon.y : beacon.y - 36, '#7dffb0', 18, 200);
+    showToast('救援信标已部署 · 清除敌弹并灼烧附近敌人');
+    return true;
+  }
+
+  function beaconPulse() {
+    if (!beacon) return;
+    const bx = beacon.x;
+    const by = isTopdown() ? beacon.y : beacon.y - 36;
+    let cleared = 0;
+    for (const b of bullets) {
+      if (b.friendly || b.dead) continue;
+      if (Math.hypot(b.x - bx, b.y - by) < 156) {
+        b.dead = true;
+        cleared += 1;
+      }
+    }
+    let hit = 0;
+    for (const e of enemies) {
+      if (e.dead) continue;
+      // 普通敌人 x 是左缘，Boss 的 x 是中心
+      const ex = e.type === 'boss' ? e.x : e.x + (e.w || 0) * 0.5;
+      const ey = isTopdown() ? e.y : e.y - (e.h || 0) * 0.5;
+      if (Math.hypot(ex - bx, ey - by) > 156) continue;
+      // 对 Boss 同样每跳只掉 1 点，避免信标变成逃课手段
+      e.hp -= 1;
+      e.flash = 0.12;
+      hit += 1;
+      if (e.hp <= 0) killEnemy(e, 'support');
+    }
+    burst(bx, by, '#7dffb0', 14, 200);
+    if (cleared > 0 || hit > 0) shake = Math.max(shake, 3);
+  }
+
+  function nearEvent(ev) {
+    if (!ev || ev.opened) return false;
+    const py = isTopdown() ? player.y : GROUND_Y;
+    return Math.hypot(player.x - ev.x, py - ev.y) < 86;
+  }
+
+  function nearestEvent() {
+    for (const ev of events) if (nearEvent(ev)) return ev;
+    return null;
+  }
+
+  function openEventReward(ev) {
+    if (state !== 'play' || !ev || ev.opened) return false;
+    const offers = nextRelicOffers();
+    rewardPanel = {
+      cards: dealRewardCards(),
+      relic: offers[0] || null,
+      relicAlt: offers[1] || null,
+      relicTaken: false,
+      relicTakenId: null,
+      rerollUsed: false,
+      canReroll: build.recycle >= RECYCLE_FULL,
+      event: ev,
+    };
+    state = 'reward';
+    sfx('card');
+    return true;
+  }
+
+  function triggerEvent(ev) {
+    if (state !== 'play' || !ev || ev.opened) return false;
+    if (ev.type === 'crate') return openEventReward(ev);
+    ev.opened = true;
+    if (ev.type === 'pod') {
+      const gain = healPlayer(2);
+      player.shield = Math.min(2, player.shield + 1);
+      // 感染体苏醒：在救援舱两侧各刷一只迅猎体
+      for (const side of [-1, 1]) {
+        enemies.push({
+          type: 'walker',
+          x: clamp(ev.x + side * 90, 40, levelWidth() - 80),
+          y: isTopdown() ? ev.y : GROUND_Y,
+          w: 70, h: 50, hp: 3, maxHp: 3, flash: 0, dead: false,
+        });
+      }
+      shake = Math.max(shake, 8);
+      burst(ev.x, ev.y - 40, '#7dd3ff', 26, 240);
+      sfx('overheat');
+      showToast('感染救援舱：恢复 ' + gain + ' 格 · 护盾 +1 · 感染体苏醒！');
+      return true;
+    }
+    // signal：回应救援信号 → 生命回满、护盾 +1、当前武器升 1 级
+    const healBefore = player.hp;
+    player.hp = player.maxHp;
+    player.shield = Math.min(2, player.shield + 1);
+    build.weaponMk[weapon] = Math.min(3, (build.weaponMk[weapon] || 1) + 1);
+    burst(ev.x, ev.y - 40, '#a9eee3', 26, 240);
+    sfx('victory');
+    showToast('回应救援信号：生命回满（+' + (player.hp - healBefore) + '）· 护盾 +1 · '
+      + weaponName(weapon) + mkTag(weapon));
+    return true;
   }
 
   // 回声档案收集：收录进存档并立刻落盘（重开也不会丢）。
@@ -3758,6 +3913,9 @@
     bullets = bullets.filter(b => b.friendly);
     beams = [];
     hazards = [];
+    // 重生时回收信标并清空支援冷却，避免倒地后还要等冷却
+    beacon = null;
+    player.supportCd = 0;
     for (const m of enemies) if (m.minion) m.dead = true;
     if (boss) boss.pendingSweep = null;
     state = 'play';
@@ -3857,6 +4015,20 @@
     p.echoCd = Math.max(0, p.echoCd - dt);
     p.guardWindow = Math.max(0, p.guardWindow - dt);
     p.guardCd = Math.max(0, p.guardCd - dt);
+    p.supportCd = Math.max(0, p.supportCd - dt);
+    // 救援信标：持续计时 + 每 0.75 秒脉冲，到时自动回收
+    if (beacon) {
+      beacon.t -= dt;
+      beacon.pulseT -= dt;
+      if (beacon.pulseT <= 0) {
+        beacon.pulseT = 0.75;
+        beaconPulse();
+      }
+      if (beacon.t <= 0) {
+        burst(beacon.x, isTopdown() ? beacon.y : beacon.y - 36, '#7dffb0', 16, 160);
+        beacon = null;
+      }
+    }
     jumpBuffer = Math.max(0, jumpBuffer - dt);
     manualFire = Math.max(0, manualFire - dt);
 
@@ -4922,6 +5094,58 @@
     ctx.restore();
   }
 
+  // 救援信标（v0.39）：范围内淡光晕 + 扩散脉冲环 + 底座 / 天线 / 顶灯 + 剩余时间条。
+  function drawBeacon() {
+    if (!beacon) return;
+    const td = isTopdown();
+    const bx = beacon.x;
+    const baseY = td ? beacon.y : beacon.y;
+    const cy = td ? beacon.y : beacon.y - 36;
+    const phase = 1 - clamp(beacon.pulseT / 0.75, 0, 1);
+    const ringR = 30 + phase * 126;
+    ctx.save();
+    const glow = ctx.createRadialGradient(bx, cy, 4, bx, cy, 156);
+    glow.addColorStop(0, 'rgba(125,255,176,.18)');
+    glow.addColorStop(1, 'rgba(125,255,176,0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(bx, cy, 156, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = alpha('#7dffb0', 0.6 * (1 - phase) + 0.1);
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(bx, cy, ringR, 0, Math.PI * 2);
+    ctx.stroke();
+    // 底座
+    ctx.fillStyle = '#1c3428';
+    rr(bx - 20, baseY - 22, 40, 14, 4);
+    ctx.fill();
+    ctx.strokeStyle = '#7dffb0';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    // 天线杆与顶灯
+    if (!td) {
+      ctx.beginPath();
+      ctx.moveTo(bx, baseY - 22);
+      ctx.lineTo(bx, baseY - 56);
+      ctx.stroke();
+    }
+    const blink = 0.6 + Math.sin(elapsed * 9) * 0.4;
+    ctx.fillStyle = alpha('#c8ffe0', blink);
+    ctx.beginPath();
+    ctx.arc(bx, td ? baseY - 15 : baseY - 58, 7, 0, Math.PI * 2);
+    ctx.fill();
+    // 剩余时间条
+    const left = clamp(beacon.t / SUPPORT_DURATION, 0, 1);
+    ctx.fillStyle = 'rgba(8,20,14,.7)';
+    rr(bx - 24, baseY - 84, 48, 5, 2);
+    ctx.fill();
+    ctx.fillStyle = '#7dffb0';
+    rr(bx - 24, baseY - 84, 48 * left, 5, 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
   // ---------- 俯视关渲染 ----------
   function drawTopdownWorld() {
     // 地板与网格
@@ -5002,6 +5226,29 @@
       ctx.textAlign = 'center';
       ctx.fillText('档', lg.x, lg.y - 31 + bob);
     }
+    // 特殊奖励事件（v0.39）：救援舱 / 军需箱 / 救援信号
+    for (const ev of events) {
+      if (ev.opened) continue;
+      const info = EVENT_LABEL[ev.type];
+      const bob = Math.sin(elapsed * 2.4 + ev.x) * 3;
+      const near = nearEvent(ev);
+      ctx.fillStyle = 'rgba(16,24,20,.85)';
+      ctx.beginPath();
+      ctx.arc(ev.x, ev.y + bob, 22, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = near ? '#ffe0a8' : info.color;
+      ctx.lineWidth = near ? 3 : 2;
+      ctx.stroke();
+      ctx.fillStyle = info.color;
+      ctx.font = '700 15px "PingFang SC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(info.char, ev.x, ev.y + 5 + bob);
+      if (near) {
+        ctx.fillStyle = '#ffe0a8';
+        ctx.font = '600 13px "PingFang SC", sans-serif';
+        ctx.fillText(info.hint, ev.x, ev.y - 48);
+      }
+    }
 
     // 改件容器
     if (rewardNode && !rewardNode.opened) {
@@ -5029,6 +5276,7 @@
 
     // 玩家
     drawTopdownPlayer();
+    drawBeacon();
 
     // 子弹
     for (const b of bullets) {
@@ -5720,6 +5968,29 @@
       ctx.textAlign = 'center';
       ctx.fillText('档', lg.x, lg.y - 27 + bob);
     }
+    // 特殊奖励事件（v0.39）：救援舱 / 军需箱 / 救援信号
+    for (const ev of events) {
+      if (ev.opened) continue;
+      const info = EVENT_LABEL[ev.type];
+      const ey = ev.y === undefined ? GROUND_Y : ev.y;
+      const bob = Math.sin(elapsed * 2.4 + ev.x) * 3;
+      const near = nearEvent(ev);
+      ctx.fillStyle = 'rgba(16,24,20,.88)';
+      rr(ev.x - 24, ey - 58 + bob, 48, 44, 8);
+      ctx.fill();
+      ctx.strokeStyle = near ? '#ffe0a8' : info.color;
+      ctx.lineWidth = near ? 3 : 2;
+      ctx.stroke();
+      ctx.fillStyle = info.color;
+      ctx.font = '700 18px "PingFang SC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(info.char, ev.x, ey - 29 + bob);
+      if (near) {
+        ctx.fillStyle = '#ffe0a8';
+        ctx.font = '600 14px "PingFang SC", sans-serif';
+        ctx.fillText(info.hint, ev.x, ey - 86);
+      }
+    }
 
     // 改件容器（精英哨戒炮掉落）
     if (rewardNode && !rewardNode.opened) {
@@ -5744,6 +6015,7 @@
 
     for (const e of enemies) if (!e.dead) drawEnemy(e);
     drawPlayer();
+    drawBeacon();
 
     // 自动索敌锁定标记
     const lock = aimTarget;
@@ -8544,6 +8816,16 @@
       ctx.fillText(weaponName(w) + (active ? ' ◀' : ''), x, 148);
     });
 
+    // 战术支援（v0.39）：F / 触屏「援」部署救援信标（暗底保证白昼关可读）
+    const supState = beacon ? '运行中 ' + Math.ceil(beacon.t) + 's'
+      : player.supportCd > 0 ? '冷却 ' + Math.ceil(player.supportCd) + 's' : '就绪';
+    ctx.fillStyle = 'rgba(8,20,16,.5)';
+    rr(20, 157, 206, 20, 6);
+    ctx.fill();
+    ctx.font = '600 12px "PingFang SC", sans-serif';
+    ctx.fillStyle = player.supportCd > 0 && !beacon ? 'rgba(185,196,185,.75)' : '#9affc4';
+    ctx.fillText((IS_TOUCH ? '援' : 'F') + ' 支援：救援信标 · ' + supState, 26, 171);
+
     // 任务提示
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(233,229,217,.55)';
@@ -8872,10 +9154,10 @@
     ctx.textAlign = 'center';
     ctx.fillStyle = '#e9e5d9';
     ctx.font = '700 32px "PingFang SC", sans-serif';
-    ctx.fillText('改件三选一', W / 2, 138);
+    ctx.fillText(rewardPanel.event ? '公司军需箱 · 改件三选一' : '改件三选一', W / 2, 138);
     ctx.fillStyle = '#9faa9f';
     ctx.font = '14px "PingFang SC", sans-serif';
-    ctx.fillText('按 1 / 2 / 3 选取 · Esc 暂离（容器留在原地）', W / 2, 172);
+    ctx.fillText(rewardPanel.event ? '按 1 / 2 / 3 选取 · Esc 暂离（军需箱留在原地）' : '按 1 / 2 / 3 选取 · Esc 暂离（容器留在原地）', W / 2, 172);
 
     rewardPanel.cards.forEach((c, i) => {
       const r = rewardCardRect(i);
@@ -9218,7 +9500,7 @@
       ctx.fillRect(W / 2 - lineW / 2, 208, lineW, 2);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.38', W / 2, 238);
+      ctx.fillText('灰盒可玩原型 v0.39', W / 2, 238);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('三年前，一支救援队在禁区失联；白塔封锁了整片区域。', W / 2, 288);
@@ -9234,7 +9516,7 @@
       }
       ctx.fillStyle = '#cfd8ce';
       ctx.font = '14px "PingFang SC", sans-serif';
-      ctx.fillText('键盘：A/D 移动　Space 跳　Shift 翻滚　S 蹲/卧　J 射击　K 切枪　M 静音', W / 2, 390);
+      ctx.fillText('键盘：A/D 移动　Space 跳　Shift 翻滚　S 蹲/卧　J 射击　K 切枪　E 交互　F 信标　M 静音', W / 2, 390);
       ctx.fillText('俯视关用 W/A/S/D 八方向移动；触屏左摇杆 + 右下按钮', W / 2, 414);
 
       // 关卡选择
@@ -9775,6 +10057,14 @@
       if (Math.abs(p.x - sx) < 70 && Math.abs(p.y - sy) < 110) { openReward(); return; }
     }
 
+    // 特殊奖励事件：靠近后点击徽章触发（触屏友好）
+    const evNear = nearestEvent();
+    if (evNear) {
+      const ex = evNear.x - camera.x;
+      const ey = (evNear.y === undefined ? GROUND_Y : evNear.y) - (isTopdown() ? camera.y : 0);
+      if (Math.abs(p.x - ex) < 80 && Math.abs(p.y - ey) < 120) { triggerEvent(evNear); return; }
+    }
+
     if (IS_TOUCH && p.x < 560 && p.y > 380) {
       joy.active = true;
       joy.id = e.pointerId;
@@ -9913,7 +10203,12 @@
     if (e.code === 'KeyJ') keys.fire = true;
     if (e.code === 'KeyK' && !e.repeat) switchWeapon();
     if (e.code === 'KeyV' && !e.repeat) cycleAimMode();
-    if (e.code === 'KeyE' && !e.repeat) openReward();
+    if (e.code === 'KeyE' && !e.repeat) {
+      const ev = nearestEvent();
+      if (ev) triggerEvent(ev);
+      else openReward();
+    }
+    if (e.code === 'KeyF' && !e.repeat) deploySupport();
     if (e.code === 'KeyL' && !e.repeat && state === 'play') {
       loadLevel((levelIndex + 1) % LEVELS.length);
       return;
@@ -9981,9 +10276,16 @@
     grantWeapon, weaponName, weaponAmmo, addWeaponAmmo, modTier, explodeAt, killEnemy,
     openReward, closeReward, chooseReward, rerollReward, takeRelic, healPlayer, dealRewardCards, nearReward,
     collectPickup, relicById, collectLog, nextRelicOffers,
+    deploySupport, beaconPulse, nearEvent, nearestEvent, openEventReward, triggerEvent,
     get logs() { return logs; },
     get archiveLogs() { return ARCHIVE_LOGS; },
     get saveLogs() { return save.logs.slice(); },
+    get events() { return events; },
+    get eventDefs() { return EVENT_DEFS; },
+    get eventLabel() { return EVENT_LABEL; },
+    get beacon() { return beacon; },
+    get supportCd() { return SUPPORT_CD; },
+    get supportDuration() { return SUPPORT_DURATION; },
     sfx, toggleMute, resumeAudio,
     openPause, movePause, activatePause, openSettings, moveSettings, adjustSetting, activateSettings,
     settingsValue, volumeGain, shakeOffset, layoutTouch,
