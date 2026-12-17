@@ -18,7 +18,7 @@ test('全部素材引用切换为 WebP：无残留 jpg 引用，67 张文件齐�
   const re = /assets\/[A-Za-z0-9._-]+\.webp/g;
   let m;
   while ((m = re.exec(src)) !== null) refs.add(m[0]);
-  assert.equal(refs.size, 67, '应正好引用 67 张 WebP 素材：' + refs.size);
+  assert.equal(refs.size, 70, '应正好引用 70 张 WebP 素材（67 张单图 + 3 张图集）：' + refs.size);
   let total = 0;
   for (const rel of refs) {
     const file = path.join(PROTOTYPE, rel);

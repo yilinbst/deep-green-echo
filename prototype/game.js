@@ -1,4 +1,8 @@
-/* 深绿回声 · 灰盒原型 v0.48
+/* 深绿回声 · 灰盒原型 v0.49
+ * v0.49：图集打包——33 张素材（主角 13 帧 / 4 张头像 / 16 张敌人与攻击帧）合并为 3 张 WebP 图集
+ *        （atlas-hero 1920×2560 272 KB、atlas-portrait 640×640 60 KB、atlas-enemy 2048×2048 287 KB），
+ *        运行时按矩形切片成独立 canvas 交给原抠底 / 受击帧管线；标题页请求从 18 张降到 3 张，
+ *        单张素材保留作图集加载失败时的回退；进度仍按素材张数统计。
  * v0.48：击破 Boss 武器升级三选一——不再直接把当前武器升 1 级，改为弹出三张候选卡片（当前武器 / 其余已解锁
  *        武器升级 / 满级转补给与护盾涂层兜底），面板期间冻结玩法与通关倒计时；可用 1/2/3、←→ + Enter 或点击选择，
  *        选完应用强化并开始 1.8 秒通关倒计时；重开清空候选。
@@ -5034,38 +5038,95 @@
   const IMAGE_RETRIES = 2;   // v0.43：弱网 / 偶发失败时自动重试 2 次（共 3 次请求）
   let imageRetryCount = 0;
 
+  // v0.49 图集打包：主角 13 帧 / 4 张头像 / 16 张敌人帧（含攻击帧）合并为 3 张图集，
+  // 运行时按矩形切片成独立 canvas 交给原抠底 / 受击帧管线；单张素材保留作图集加载失败的回退。
+  const ATLAS_MAP = {"assets/hero-crouch.webp":["assets/atlas-hero.webp",0,0,480,640],"assets/hero-fire-crouch.webp":["assets/atlas-hero.webp",480,0,480,640],"assets/hero-fire-jump.webp":["assets/atlas-hero.webp",960,0,480,640],"assets/hero-fire-prone.webp":["assets/atlas-hero.webp",1440,0,480,640],"assets/hero-fire-run.webp":["assets/atlas-hero.webp",0,640,480,640],"assets/hero-fire-stand.webp":["assets/atlas-hero.webp",480,640,480,640],"assets/hero-hurt.webp":["assets/atlas-hero.webp",960,640,480,640],"assets/hero-jump.webp":["assets/atlas-hero.webp",1440,640,480,640],"assets/hero-prone.webp":["assets/atlas-hero.webp",0,1280,480,640],"assets/hero-roll.webp":["assets/atlas-hero.webp",480,1280,480,640],"assets/hero-run-a.webp":["assets/atlas-hero.webp",960,1280,480,640],"assets/hero-run-b.webp":["assets/atlas-hero.webp",1440,1280,480,640],"assets/hero-stand.webp":["assets/atlas-hero.webp",0,1920,480,640],"assets/portrait-captain.webp":["assets/atlas-portrait.webp",0,0,320,320],"assets/portrait-company.webp":["assets/atlas-portrait.webp",320,0,320,320],"assets/portrait-hero.webp":["assets/atlas-portrait.webp",0,320,320,320],"assets/portrait-operator.webp":["assets/atlas-portrait.webp",320,320,320,320],"assets/enemy-cell-attack.webp":["assets/atlas-enemy.webp",0,0,512,512],"assets/enemy-cell.webp":["assets/atlas-enemy.webp",512,0,512,512],"assets/enemy-drone-attack.webp":["assets/atlas-enemy.webp",1024,0,512,512],"assets/enemy-drone.webp":["assets/atlas-enemy.webp",1536,0,512,512],"assets/enemy-researcher-attack.webp":["assets/atlas-enemy.webp",0,512,512,512],"assets/enemy-researcher.webp":["assets/atlas-enemy.webp",512,512,512,512],"assets/enemy-shield-attack.webp":["assets/atlas-enemy.webp",1024,512,512,512],"assets/enemy-shield.webp":["assets/atlas-enemy.webp",1536,512,512,512],"assets/enemy-sniper-attack.webp":["assets/atlas-enemy.webp",0,1024,512,512],"assets/enemy-sniper.webp":["assets/atlas-enemy.webp",512,1024,512,512],"assets/enemy-spitter-attack.webp":["assets/atlas-enemy.webp",1024,1024,512,512],"assets/enemy-spitter.webp":["assets/atlas-enemy.webp",1536,1024,512,512],"assets/enemy-turret-attack.webp":["assets/atlas-enemy.webp",0,1536,512,512],"assets/enemy-turret.webp":["assets/atlas-enemy.webp",512,1536,512,512],"assets/enemy-walker-attack.webp":["assets/atlas-enemy.webp",1024,1536,512,512],"assets/enemy-walker.webp":["assets/atlas-enemy.webp",1536,1536,512,512]};
+
+  const atlasSheets = {};
+  function loadOneImage(src, onok, onfail) {
+    let attempt = 0;
+    const img = new Image();
+    img.onload = () => onok(img);
+    img.onerror = () => {
+      if (attempt < IMAGE_RETRIES) {
+        attempt += 1;
+        imageRetryCount += 1;
+        img.src = src + (src.indexOf('?') >= 0 ? '&' : '?') + 'retry=' + attempt;
+        return;
+      }
+      onfail();
+    };
+    img.src = src;
+    return img;
+  }
+
+  function loadAtlas(atlasSrc, ok, fail) {
+    let entry = atlasSheets[atlasSrc];
+    if (!entry) {
+      entry = { img: null, loaded: false, failed: false, attempt: 0, waiters: [] };
+      atlasSheets[atlasSrc] = entry;
+      const img = new Image();
+      entry.img = img;
+      img.onload = () => {
+        entry.loaded = true;
+        const list = entry.waiters; entry.waiters = [];
+        for (const fn of list) fn(entry);
+      };
+      img.onerror = () => {
+        if (entry.attempt < IMAGE_RETRIES) {
+          entry.attempt += 1;
+          imageRetryCount += 1;
+          img.src = atlasSrc + (atlasSrc.indexOf('?') >= 0 ? '&' : '?') + 'retry=' + entry.attempt;
+          return;
+        }
+        entry.failed = true;
+        const list = entry.waiters; entry.waiters = [];
+        for (const fn of list) fn(null);
+      };
+      img.src = atlasSrc;
+    }
+    if (entry.loaded) ok(entry);
+    else if (entry.failed) fail();
+    else entry.waiters.push(loaded => (loaded ? ok(loaded) : fail()));
+  }
+
+  function sliceAtlas(entry, region) {
+    const x = region[1], y = region[2], w = region[3], h = region[4];
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    c.getContext('2d').drawImage(entry.img, x, y, w, h, 0, 0, w, h);
+    return c;
+  }
+
   function requestImage(src, onload) {
     if (typeof Image !== 'function' || typeof document === 'undefined') return null;
     if (requestedAssets.has(src)) return null;
     requestedAssets.add(src);
     assetProgress.total += 1;
-    let attempt = 0;
     let settled = false;
-    const img = new Image();
-    const finishFail = () => {
-      if (settled) return;
-      settled = true;
-      assetProgress.done += 1;
-    };
-    img.onload = () => {
+    const done = () => { if (settled) return; settled = true; assetProgress.done += 1; };
+    const ok = img => {
       if (settled) return;
       settled = true;
       assetProgress.done += 1;
       try { onload(img); } catch (err) { /* 忽略单张处理失败，缺图自动回退 */ }
     };
-    img.onerror = () => {
-      if (settled) return;
-      if (attempt < IMAGE_RETRIES) {
-        attempt += 1;
-        imageRetryCount += 1;
-        // 带防缓存参数重试，避免命中上一次的失败响应
-        img.src = src + (src.indexOf('?') >= 0 ? '&' : '?') + 'retry=' + attempt;
-        return;
-      }
-      finishFail();
-    };
-    img.src = src;
-    return img;
+    const region = ATLAS_MAP[src];
+    if (region) {
+      loadAtlas(region[0], entry => {
+        if (settled) return;
+        let sliced = null;
+        try { sliced = sliceAtlas(entry, region); } catch (err2) { sliced = null; }
+        if (sliced) ok(sliced);
+        else loadOneImage(src, ok, done);
+      }, () => {
+        if (settled) return;
+        // 图集加载失败时回退单张素材，玩法不缺图
+        loadOneImage(src, ok, done);
+      });
+      return null;
+    }
+    return loadOneImage(src, ok, done);
   }
 
   const BACKDROPS = {
@@ -10269,7 +10330,7 @@
       ctx.fillRect(W / 2 - lineW / 2, 208, lineW, 2);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.48', W / 2, 238);
+      ctx.fillText('灰盒可玩原型 v0.49', W / 2, 238);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('三年前，一支救援队在禁区失联；白塔封锁了整片区域。', W / 2, 288);
@@ -11198,6 +11259,7 @@
     get bossArtByKind() { return BOSS_ART_BY_KIND; },
     bossPose, bossHitK, bossActionKey, bossMovePose, applyBossMove,
     get bossMovePoseTable() { return BOSS_MOVE_POSE; },
+    get atlasMap() { return ATLAS_MAP; },
     get state() { return state; },
     set state(v) { if (['title', 'play', 'ending', 'dead', 'win', 'archive'].includes(v)) state = v; },
     get player() { return player; },
