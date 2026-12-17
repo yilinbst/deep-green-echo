@@ -35,7 +35,10 @@ test('首次启动没有存档时用默认设置，写档结构完整', () => {
   const raw = readRaw(api);
   assert.equal(raw.version, 4);
   assert.deepEqual(raw.logs, []);
-  assert.deepEqual(raw.settings, { volume: 4, musicVolume: 4, shake: 1, flash: true, touchLayout: 'right', difficulty: 'normal', music: true });
+  assert.deepEqual(raw.settings, {
+    volume: 4, musicVolume: 4, shake: 1, flash: true, touchLayout: 'right', difficulty: 'normal', music: true,
+    keys: { left: 'KeyA', right: 'KeyD', jump: 'Space', roll: 'ShiftLeft', stance: 'KeyS', fire: 'KeyJ', switch: 'KeyK', interact: 'KeyE', support: 'KeyF' },
+  });
   assert.equal(raw.muted, false);
   assert.deepEqual(raw.progress, { farthest: 0, checkpoints: 0, level: 0, byLevel: {} });
   assert.deepEqual(raw.stats, { wins: 0, bestTime: 0, downs: 0 });
@@ -55,7 +58,10 @@ test('设置与静音改动立即落盘，并在下次启动时恢复', () => {
   api.toggleMute();                 // M 键静音也要落盘
 
   const raw = readRaw(api);
-  assert.deepEqual(raw.settings, { volume: 3, musicVolume: 4, shake: 0, flash: false, touchLayout: 'left', difficulty: 'normal', music: true });
+  assert.deepEqual(raw.settings, {
+    volume: 3, musicVolume: 4, shake: 0, flash: false, touchLayout: 'left', difficulty: 'normal', music: true,
+    keys: { left: 'KeyA', right: 'KeyD', jump: 'Space', roll: 'ShiftLeft', stance: 'KeyS', fire: 'KeyJ', switch: 'KeyK', interact: 'KeyE', support: 'KeyF' },
+  });
   assert.equal(raw.muted, true);
 
   const again = loadGame({ localStorage: api.storage });

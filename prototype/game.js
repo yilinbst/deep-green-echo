@@ -1,4 +1,8 @@
-/* 深绿回声 · 灰盒原型 v0.41
+/* 深绿回声 · 灰盒原型 v0.42
+ * v0.42：键位重映射——设置页新增「按键设置」，9 个核心动作（左右移动 / 跳跃 / 翻滚 / 蹲卧 / 射击 / 切枪 /
+ *        交互 / 救援信标）支持 Enter 或点击捕获新按键，冲突动作自动互换，系统 / 菜单 / 方向键保留不可绑定，
+ *        可一键恢复默认；键位写入存档（旧档缺字段回退默认，非法 / 保留 / 重复项逐项过滤），
+ *        标题提示、HUD 信标键位与改件 / 事件提示同步显示当前键位。
  * v0.41：设置分轨——新增独立「音乐音量」（0–5 档），独立缩放程序化音乐音符增益，0 档停止调度；
  *        与主音量、背景音乐开关分开调节；设置页新增一行并收紧行距，旧存档缺字段时自动回退默认 4 档。
  * v0.40：表现层补强——敌人死亡改为三段演出（受击定格 → 五列竖条切片解体 → 淡出，缺图回退程序化碎片），
@@ -823,7 +827,35 @@
   const VOLUME_GAIN = 0.5;
   const SHAKE_LEVELS = [0, 0.5, 1];
   const HARDCORE_LIVES = 3;
-  let settings = { volume: 4, musicVolume: 4, shake: 1, flash: true, touchLayout: 'right', difficulty: 'normal', music: true };
+  // v0.42：可重映射的核心动作键位。方向键 / 右 Shift 始终作为备用键保留，菜单导航键不参与重映射。
+  const DEFAULT_KEYS = {
+    left: 'KeyA', right: 'KeyD', jump: 'Space', roll: 'ShiftLeft',
+    stance: 'KeyS', fire: 'KeyJ', switch: 'KeyK', interact: 'KeyE', support: 'KeyF',
+  };
+  const KEY_FALLBACKS = {
+    left: ['ArrowLeft'], right: ['ArrowRight'], roll: ['ShiftRight'], stance: ['ArrowDown'],
+  };
+  const KEY_BIND_ITEMS = [
+    { id: 'left', label: '向左移动' },
+    { id: 'right', label: '向右移动' },
+    { id: 'jump', label: '跳跃' },
+    { id: 'roll', label: '翻滚' },
+    { id: 'stance', label: '蹲 / 卧' },
+    { id: 'fire', label: '射击' },
+    { id: 'switch', label: '切换武器' },
+    { id: 'interact', label: '交互 / 开启改件 / 事件' },
+    { id: 'support', label: '战术支援：救援信标' },
+  ];
+  // 系统与调试键保留，不允许绑定到动作上；Esc 用于取消改键。
+  const RESERVED_KEYS = [
+    'Escape', 'Enter', 'NumpadEnter', 'Tab', 'KeyM', 'KeyR', 'KeyP', 'KeyV', 'KeyY',
+    'KeyO', 'KeyH', 'KeyT', 'KeyC', 'KeyL', 'KeyG', 'KeyB', 'KeyN',
+    'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+  ];
+  let settings = {
+    volume: 4, musicVolume: 4, shake: 1, flash: true, touchLayout: 'right',
+    difficulty: 'normal', music: true, keys: Object.assign({}, DEFAULT_KEYS),
+  };
   let lives = HARDCORE_LIVES;
   let screenFlash = 0;
   // 演出层：黑边 + 缩放 + 字幕，只影响渲染，不改逻辑坐标与判定。
@@ -834,6 +866,9 @@
   let pauseIndex = 0;
   let settingsIndex = 0;
   let settingsReturn = 'title';
+  let keysIndex = 0;
+  let keyCapture = null;   // 正在等待新按键的动作 id
+  let keyNotice = '';      // 改键页底部提示（成功 / 冲突 / 保留键）
   // 标题页关卡选择：默认停在当前解锁的最高关。
   let selectedLevel = 0;
 
@@ -853,6 +888,7 @@
     { id: 'touchLayout', label: '触屏布局' },
     { id: 'difficulty', label: '难度' },
     { id: 'music', label: '背景音乐' },
+    { id: 'keys', label: '按键设置' },
     { id: 'back', label: '返回' },
   ];
 
@@ -907,6 +943,7 @@
         touchLayout: settings.touchLayout,
         difficulty: settings.difficulty,
         music: settings.music,
+        keys: Object.assign({}, settings.keys),
       },
       muted: muted,
       progress: {
@@ -961,6 +998,17 @@
     settings.touchLayout = s.touchLayout === 'left' || s.touchLayout === 'right' ? s.touchLayout : settings.touchLayout;
     settings.music = typeof s.music === 'boolean' ? s.music : settings.music;
     settings.difficulty = s.difficulty === 'hardcore' ? 'hardcore' : s.difficulty === 'normal' ? 'normal' : settings.difficulty;
+    // 键位迁移：旧档没有 keys 字段时全用默认；非法 / 保留键 / 重复键逐项回退默认。
+    const rawKeys = s.keys && typeof s.keys === 'object' ? s.keys : {};
+    const loadedKeys = {};
+    for (const id of Object.keys(DEFAULT_KEYS)) {
+      const code = rawKeys[id];
+      if (typeof code !== 'string' || !/^[A-Za-z0-9]+$/.test(code)) continue;
+      if (RESERVED_KEYS.indexOf(code) >= 0) continue;
+      if (Object.values(loadedKeys).indexOf(code) >= 0) continue;
+      loadedKeys[id] = code;
+    }
+    settings.keys = Object.assign({}, DEFAULT_KEYS, loadedKeys);
     muted = typeof data.muted === 'boolean' ? data.muted : false;
 
     const p = data.progress && typeof data.progress === 'object' ? data.progress : {};
@@ -1320,7 +1368,114 @@
     if (id === 'music') return settings.music ? '开' : '关';
     if (id === 'touchLayout') return settings.touchLayout === 'right' ? '右手' : '左手';
     if (id === 'difficulty') return isHardcore() ? '硬核 · 一击倒地 / ' + HARDCORE_LIVES + ' 命' : '普通';
+    if (id === 'keys') return '修改';
     return '';
+  }
+
+  // ---------- 键位重映射（v0.42） ----------
+  function keyFor(action) {
+    return (settings.keys && settings.keys[action]) || DEFAULT_KEYS[action];
+  }
+
+  function isActionKey(action, code) {
+    if (code === keyFor(action)) return true;
+    const fallbacks = KEY_FALLBACKS[action];
+    return !!fallbacks && fallbacks.indexOf(code) >= 0;
+  }
+
+  function keyDisplay(code) {
+    if (!code) return '—';
+    if (code === 'Space') return '空格';
+    if (code === 'ShiftLeft') return '左Shift';
+    if (code === 'ShiftRight') return '右Shift';
+    if (code === 'ControlLeft') return '左Ctrl';
+    if (code === 'ControlRight') return '右Ctrl';
+    if (code === 'AltLeft') return '左Alt';
+    if (code === 'AltRight') return '右Alt';
+    if (code === 'ArrowLeft') return '←';
+    if (code === 'ArrowRight') return '→';
+    if (code === 'ArrowUp') return '↑';
+    if (code === 'ArrowDown') return '↓';
+    if (code === 'Backspace') return '退格';
+    if (code === 'Tab') return 'Tab';
+    if (code === 'CapsLock') return '大写锁定';
+    if (code.slice(0, 3) === 'Key') return code.slice(3);
+    if (code.slice(0, 5) === 'Digit') return code.slice(5);
+    if (code.slice(0, 6) === 'Numpad') return '小键盘' + code.slice(6);
+    return code;
+  }
+
+  function openKeySettings() {
+    keysIndex = 0;
+    keyCapture = null;
+    keyNotice = '';
+    state = 'keys';
+    sfx('menuConfirm');
+    return true;
+  }
+
+  function closeKeySettings() {
+    if (state !== 'keys') return false;
+    keyCapture = null;
+    keyNotice = '';
+    state = 'settings';
+    sfx('menuConfirm');
+    return true;
+  }
+
+  function keyItemRect(i) {
+    return { x: W / 2 - 320, y: 146 + i * 40, w: 640, h: 36 };
+  }
+
+  function moveKeyIndex(dir) {
+    const total = KEY_BIND_ITEMS.length + 1;
+    keysIndex = (keysIndex + dir + total) % total;
+    if (!keyCapture) keyNotice = '';
+    sfx('menuMove');
+    return keysIndex;
+  }
+
+  function activateKeyItem() {
+    if (keysIndex >= KEY_BIND_ITEMS.length) return resetKeysToDefault();
+    keyCapture = KEY_BIND_ITEMS[keysIndex].id;
+    keyNotice = '';
+    sfx('card');
+    return true;
+  }
+
+  function assignKey(actionId, code) {
+    if (!DEFAULT_KEYS[actionId] || !code) return false;
+    if (RESERVED_KEYS.indexOf(code) >= 0) {
+      keyNotice = '「' + keyDisplay(code) + '」保留给系统 / 菜单操作，请换一个按键';
+      sfx('empty');
+      return false;
+    }
+    if (keyFor(actionId) === code) {
+      keyNotice = '';
+      return true;
+    }
+    let swapped = null;
+    for (const id of Object.keys(DEFAULT_KEYS)) {
+      if (id !== actionId && keyFor(id) === code) swapped = id;
+    }
+    const prev = keyFor(actionId);
+    settings.keys[actionId] = code;
+    if (swapped) settings.keys[swapped] = prev;
+    saveGame();
+    sfx('menuConfirm');
+    const labelOf = id => (KEY_BIND_ITEMS.find(k => k.id === id) || { label: id }).label;
+    keyNotice = labelOf(actionId) + ' → ' + keyDisplay(code)
+      + (swapped ? '（与「' + labelOf(swapped) + '」互换）' : '');
+    return true;
+  }
+
+  function resetKeysToDefault() {
+    settings.keys = Object.assign({}, DEFAULT_KEYS);
+    keyCapture = null;
+    keyNotice = '已恢复默认键位';
+    saveGame();
+    sfx('menuConfirm');
+    return true;
   }
 
   // ---------- 剧情简报 ----------
@@ -1388,9 +1543,9 @@
     { id: 'ev-6', level: 5, type: 'signal', offset: -260 },
   ];
   const EVENT_LABEL = {
-    pod: { char: '舱', color: '#7dd3ff', hint: '按 E 开启感染救援舱' },
-    crate: { char: '箱', color: '#ffb066', hint: '按 E 打开公司军需箱' },
-    signal: { char: '讯', color: '#a9eee3', hint: '按 E 回应救援信号' },
+    pod: { char: '舱', color: '#7dd3ff', hint: '开启感染救援舱' },
+    crate: { char: '箱', color: '#ffb066', hint: '打开公司军需箱' },
+    signal: { char: '讯', color: '#a9eee3', hint: '回应救援信号' },
   };
 
   let briefingT = 0;
@@ -1538,6 +1693,8 @@
       layoutTouch();
     } else if (item.id === 'difficulty') {
       cycleDifficulty();
+    } else if (item.id === 'keys') {
+      return openKeySettings();
     }
     saveGame();
     return true;
@@ -1551,6 +1708,7 @@
       state = settingsReturn === 'pause' ? 'pause' : 'title';
       return true;
     }
+    if (item.id === 'keys') return openKeySettings();
     return adjustSetting(1);
   }
 
@@ -1559,7 +1717,7 @@
   }
 
   function settingsItemRect(i) {
-    return { x: W / 2 - 300, y: 184 + i * 48, w: 600, h: 40 };
+    return { x: W / 2 - 300, y: 176 + i * 44, w: 600, h: 38 };
   }
 
   // 平台实例化：移动平台保留基准点，避免运行时位置污染关卡数据。
@@ -2951,7 +3109,8 @@
     const wasEvent = !!rewardPanel.event;
     rewardPanel = null;
     state = 'play';
-    showToast(wasEvent ? '军需箱留在原地 · 靠近按 E 再开' : '改件容器留在原地 · 靠近按 E 再开');
+    const interactKey = keyDisplay(keyFor('interact'));
+    showToast((wasEvent ? '军需箱留在原地 · 靠近按 ' : '改件容器留在原地 · 靠近按 ') + interactKey + ' 再开');
     return true;
   }
 
@@ -4364,7 +4523,7 @@
       { x: 850, key: 'crouch', text: 'S 蹲下，低矮通道必须蹲着过' },
       { x: 1180, key: 'fire', text: '按 J 开火；辅助锁定只锁前方' },
       { x: 1600, key: 'checkpoint', text: '检查点会补满生命与特殊弹药' },
-      { x: 2800, key: 'elite', text: '精英哨戒炮守着一件改件，清空后靠近按 E' },
+      { x: 2800, key: 'elite', text: '精英哨戒炮守着一件改件，清空后靠近交互开启' },
       { x: 3280, key: 'boss', text: '前方有大型感染信号，先整备' },
     ];
     for (const h of hints) {
@@ -5458,7 +5617,7 @@
       if (near) {
         ctx.fillStyle = '#ffe0a8';
         ctx.font = '600 13px "PingFang SC", sans-serif';
-        ctx.fillText(info.hint, ev.x, ev.y - 48);
+        ctx.fillText('按 ' + keyDisplay(keyFor('interact')) + ' ' + info.hint, ev.x, ev.y - 48);
       }
     }
 
@@ -5479,7 +5638,7 @@
       if (near) {
         ctx.fillStyle = '#ffe0a8';
         ctx.font = '600 13px "PingFang SC", sans-serif';
-        ctx.fillText('按 E 开启改件容器', rewardNode.x, rewardNode.y - 52);
+        ctx.fillText('按 ' + keyDisplay(keyFor('interact')) + ' 开启改件容器', rewardNode.x, rewardNode.y - 52);
       }
     }
 
@@ -6202,7 +6361,7 @@
       if (near) {
         ctx.fillStyle = '#ffe0a8';
         ctx.font = '600 14px "PingFang SC", sans-serif';
-        ctx.fillText(info.hint, ev.x, ey - 86);
+        ctx.fillText('按 ' + keyDisplay(keyFor('interact')) + ' ' + info.hint, ev.x, ey - 86);
       }
     }
 
@@ -6223,7 +6382,7 @@
       if (near) {
         ctx.fillStyle = '#ffe0a8';
         ctx.font = '600 14px "PingFang SC", sans-serif';
-        ctx.fillText('按 E 开启改件容器', rewardNode.x, GROUND_Y - 62);
+        ctx.fillText('按 ' + keyDisplay(keyFor('interact')) + ' 开启改件容器', rewardNode.x, GROUND_Y - 62);
       }
     }
 
@@ -9166,11 +9325,11 @@
     const supState = beacon ? '运行中 ' + Math.ceil(beacon.t) + 's'
       : player.supportCd > 0 ? '冷却 ' + Math.ceil(player.supportCd) + 's' : '就绪';
     ctx.fillStyle = 'rgba(8,20,16,.5)';
-    rr(20, 157, 206, 20, 6);
+    rr(20, 157, 248, 20, 6);
     ctx.fill();
     ctx.font = '600 12px "PingFang SC", sans-serif';
     ctx.fillStyle = player.supportCd > 0 && !beacon ? 'rgba(185,196,185,.75)' : '#9affc4';
-    ctx.fillText((IS_TOUCH ? '援' : 'F') + ' 支援：救援信标 · ' + supState, 26, 171);
+    ctx.fillText((IS_TOUCH ? '援' : keyDisplay(keyFor('support'))) + ' 支援：救援信标 · ' + supState, 26, 171);
 
     // 任务提示
     ctx.textAlign = 'center';
@@ -9846,7 +10005,7 @@
       ctx.fillRect(W / 2 - lineW / 2, 208, lineW, 2);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.41', W / 2, 238);
+      ctx.fillText('灰盒可玩原型 v0.42', W / 2, 238);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('三年前，一支救援队在禁区失联；白塔封锁了整片区域。', W / 2, 288);
@@ -9862,8 +10021,12 @@
       }
       ctx.fillStyle = '#cfd8ce';
       ctx.font = '14px "PingFang SC", sans-serif';
-      ctx.fillText('键盘：A/D 移动　Space 跳　Shift 翻滚　S 蹲/卧　J 射击　K 切枪　E 交互　F 信标　M 静音', W / 2, 390);
-      ctx.fillText('俯视关用 W/A/S/D 八方向移动；触屏左摇杆 + 右下按钮', W / 2, 414);
+      ctx.fillText('键盘：' + keyDisplay(keyFor('left')) + '/' + keyDisplay(keyFor('right')) + ' 移动　'
+        + keyDisplay(keyFor('jump')) + ' 跳　' + keyDisplay(keyFor('roll')) + ' 翻滚　'
+        + keyDisplay(keyFor('stance')) + ' 蹲/卧　' + keyDisplay(keyFor('fire')) + ' 射击　'
+        + keyDisplay(keyFor('switch')) + ' 切枪', W / 2, 390);
+      ctx.fillText('交互 ' + keyDisplay(keyFor('interact')) + '　信标 ' + keyDisplay(keyFor('support'))
+        + '　M 静音　俯视关 W/A/S/D 或方向键；触屏左摇杆 + 右下按钮', W / 2, 414);
 
       // 关卡选择
       ctx.fillStyle = 'rgba(159,170,159,.75)';
@@ -10098,6 +10261,10 @@
 
     if (state === 'settings') {
       drawSettingsPanel();
+      return;
+    }
+    if (state === 'keys') {
+      drawKeyPanel();
     }
   }
 
@@ -10223,18 +10390,72 @@
       ctx.textAlign = 'left';
       ctx.fillStyle = on ? '#a9eee3' : '#cfd8ce';
       ctx.font = on ? '700 17px "PingFang SC", sans-serif' : '600 16px "PingFang SC", sans-serif';
-      ctx.fillText(item.label, r.x + 20, r.y + 26);
+      ctx.fillText(item.label, r.x + 20, r.y + 25);
 
       ctx.textAlign = 'right';
       ctx.fillStyle = on ? '#ffe0a8' : '#9faa9f';
       ctx.font = '600 16px "PingFang SC", sans-serif';
-      ctx.fillText(settingsValue(item.id), r.x + r.w - 20, r.y + 26);
+      ctx.fillText(settingsValue(item.id), r.x + r.w - 20, r.y + 25);
     });
 
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(159,170,159,.65)';
     ctx.font = '13px "PingFang SC", sans-serif';
-    ctx.fillText('↑ ↓ 选择 · ← → 调整 · Enter 确认 · Esc 返回', W / 2, 660);
+    ctx.fillText('↑ ↓ 选择 · ← → 调整 · Enter 确认 · Esc 返回', W / 2, 662);
+  }
+
+  // 按键设置页（v0.42）：列出 9 个核心动作 + 恢复默认；选中后按 Enter / 点击进入捕获，再按任意非保留键完成改键。
+  function drawKeyPanel() {
+    ctx.fillStyle = 'rgba(8,12,10,.9)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#e9e5d9';
+    ctx.font = '700 32px "PingFang SC", sans-serif';
+    ctx.fillText('按键设置', W / 2, 92);
+    ctx.fillStyle = '#9faa9f';
+    ctx.font = '13px "PingFang SC", sans-serif';
+    ctx.fillText('方向键 / 右 Shift 始终作为备用键；菜单与调试键保留不可绑定', W / 2, 120);
+
+    const total = KEY_BIND_ITEMS.length + 1;
+    for (let i = 0; i < total; i += 1) {
+      const r = keyItemRect(i);
+      const on = i === keysIndex;
+      const isReset = i === KEY_BIND_ITEMS.length;
+      const item = isReset ? { id: 'reset', label: '恢复默认键位' } : KEY_BIND_ITEMS[i];
+      if (on) {
+        ctx.fillStyle = 'rgba(87,208,195,.12)';
+        rr(r.x, r.y, r.w, r.h, 8);
+        ctx.fill();
+      }
+      ctx.textAlign = 'left';
+      ctx.fillStyle = on ? '#a9eee3' : '#cfd8ce';
+      ctx.font = on ? '700 16px "PingFang SC", sans-serif' : '600 15px "PingFang SC", sans-serif';
+      ctx.fillText(item.label, r.x + 20, r.y + 24);
+
+      ctx.textAlign = 'right';
+      if (isReset) {
+        ctx.fillStyle = on ? '#ffe0a8' : '#9faa9f';
+        ctx.font = '600 15px "PingFang SC", sans-serif';
+        ctx.fillText('全部重置', r.x + r.w - 20, r.y + 24);
+      } else if (keyCapture === item.id) {
+        ctx.fillStyle = '#ffb066';
+        ctx.font = '700 15px "PingFang SC", sans-serif';
+        ctx.fillText('按下新按键…（Esc 取消）', r.x + r.w - 20, r.y + 24);
+      } else {
+        ctx.fillStyle = on ? '#ffe0a8' : '#9faa9f';
+        ctx.font = '600 16px "PingFang SC", sans-serif';
+        ctx.fillText(keyDisplay(keyFor(item.id)), r.x + r.w - 20, r.y + 24);
+      }
+    }
+
+    ctx.textAlign = 'center';
+    ctx.font = '13px "PingFang SC", sans-serif';
+    if (keyNotice) {
+      ctx.fillStyle = '#ffcf9a';
+      ctx.fillText(keyNotice, W / 2, 606);
+    }
+    ctx.fillStyle = 'rgba(159,170,159,.65)';
+    ctx.fillText('↑ ↓ 选择 · Enter / 点击开始改键 · Esc 返回设置', W / 2, 656);
   }
 
   // ---------- 主循环 ----------
@@ -10373,6 +10594,18 @@
       }
       return;
     }
+    if (state === 'keys') {
+      if (keyCapture) { keyCapture = null; keyNotice = ''; return; }
+      const total = KEY_BIND_ITEMS.length + 1;
+      for (let i = 0; i < total; i += 1) {
+        if (pointInRect(p.x, p.y, keyItemRect(i))) {
+          keysIndex = i;
+          activateKeyItem();
+          return;
+        }
+      }
+      return;
+    }
     if (state === 'reward') {
       if (rewardPanel.relic && !rewardPanel.relicTaken && pointInRect(p.x, p.y, relicStripRect())) {
         if (build.relic && rewardPanel.relicAlt) {
@@ -10490,6 +10723,25 @@
       return;
     }
     if (state === 'gameover' && e.code === 'Escape') { resetGame(); state = 'title'; return; }
+    if (state === 'keys') {
+      if (keyCapture) {
+        if (!e.repeat) {
+          if (e.code === 'Escape') {
+            keyCapture = null;
+            keyNotice = '';
+            sfx('menuMove');
+          } else if (assignKey(keyCapture, e.code)) {
+            keyCapture = null;
+          }
+        }
+        return;
+      }
+      if (e.code === 'Escape' || e.code === 'Backspace') { closeKeySettings(); return; }
+      if (e.code === 'ArrowUp' || e.code === 'KeyW') { moveKeyIndex(-1); return; }
+      if (e.code === 'ArrowDown' || e.code === 'KeyS') { moveKeyIndex(1); return; }
+      if (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space') { activateKeyItem(); return; }
+      return;
+    }
     if (startFromTitle()) return;
     if (e.code === 'KeyM' && !e.repeat) { toggleMute(); return; }
     // A/B 对照：Y 在“位图立绘”和“程序化剪影”之间切换主角画法
@@ -10542,19 +10794,20 @@
     }
     if (state === 'dead') { respawn(); return; }
 
-    if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.left = true;
-    if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.right = true;
+    if (isActionKey('left', e.code)) keys.left = true;
+    if (isActionKey('right', e.code)) keys.right = true;
+    // 俯视关的上下移动固定用 W/S 与方向键，不参与动作键重映射
     if (e.code === 'KeyW' || e.code === 'ArrowUp') keys.up = true;
     if (e.code === 'KeyS' || e.code === 'ArrowDown') keys.down = true;
-    if (e.code === 'KeyJ') keys.fire = true;
-    if (e.code === 'KeyK' && !e.repeat) switchWeapon();
+    if (isActionKey('fire', e.code)) keys.fire = true;
+    if (isActionKey('switch', e.code) && !e.repeat) switchWeapon();
     if (e.code === 'KeyV' && !e.repeat) cycleAimMode();
-    if (e.code === 'KeyE' && !e.repeat) {
+    if (isActionKey('interact', e.code) && !e.repeat) {
       const ev = nearestEvent();
       if (ev) triggerEvent(ev);
       else openReward();
     }
-    if (e.code === 'KeyF' && !e.repeat) deploySupport();
+    if (isActionKey('support', e.code) && !e.repeat) deploySupport();
     if (e.code === 'KeyL' && !e.repeat && state === 'play') {
       loadLevel((levelIndex + 1) % LEVELS.length);
       return;
@@ -10589,17 +10842,18 @@
       boss.vulnerable = 0;
       showToast('调试：第二阶段组合');
     }
-    if ((e.code === 'KeyS' || e.code === 'ArrowDown') && !e.repeat && !isTopdown()) cycleStance();
-    if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && !e.repeat) roll();
-    if ((e.code === 'Space' || e.code === 'KeyW' || e.code === 'ArrowUp') && !e.repeat && !isTopdown()) jumpBuffer = 0.12;
+    if (isActionKey('stance', e.code) && !e.repeat && !isTopdown()) cycleStance();
+    if (isActionKey('roll', e.code) && !e.repeat) roll();
+    if (!e.repeat && !isTopdown()
+      && (isActionKey('jump', e.code) || e.code === 'KeyW' || e.code === 'ArrowUp')) jumpBuffer = 0.12;
   });
 
   window.addEventListener('keyup', e => {
-    if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.left = false;
-    if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.right = false;
+    if (isActionKey('left', e.code)) keys.left = false;
+    if (isActionKey('right', e.code)) keys.right = false;
     if (e.code === 'KeyW' || e.code === 'ArrowUp') keys.up = false;
     if (e.code === 'KeyS' || e.code === 'ArrowDown') keys.down = false;
-    if (e.code === 'KeyJ') keys.fire = false;
+    if (isActionKey('fire', e.code)) keys.fire = false;
   });
 
   window.addEventListener('blur', () => {
@@ -10635,6 +10889,14 @@
     sfx, toggleMute, resumeAudio,
     openPause, movePause, activatePause, openSettings, moveSettings, adjustSetting, activateSettings,
     settingsValue, volumeGain, musicGain, shakeOffset, layoutTouch,
+    openKeySettings, closeKeySettings, moveKeyIndex, activateKeyItem, assignKey, resetKeysToDefault,
+    keyFor, isActionKey, keyDisplay, keyItemRect,
+    get keyBindItems() { return KEY_BIND_ITEMS; },
+    get defaultKeys() { return DEFAULT_KEYS; },
+    get keysIndex() { return keysIndex; },
+    get keyCapture() { return keyCapture; },
+    get keyNotice() { return keyNotice; },
+    get reservedKeys() { return RESERVED_KEYS; },
     saveGame, loadSave, saveSummary, hasSaveRecord, cycleDifficulty, isHardcore,
     loadLevel, advanceLevel, waterYAt, inWater, laserPhase,
     padSnapshot, pollGamepad, burst, validateLevel,
