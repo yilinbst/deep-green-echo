@@ -1,4 +1,8 @@
-/* 深绿回声 · 灰盒原型 v0.35
+/* 深绿回声 · 灰盒原型 v0.36
+ * v0.36：按需加载与素材瘦身——标题页只加载主角 13 帧 + 4 张头像 + 标题主视觉（18 张，约 1.2 MB）；
+ *        进入关卡再按需加载当前关与下一关背景、敌人（首次）与当前 Boss 素材，终幕插画进结局才拉取；
+ *        标题页左下角显示载入进度；全部 JPEG 重新压缩并降采样（2560→1600 背景、639→480 主角、760→640 Boss 等），
+ *        素材总体积 10.5 MB → 6.6 MB，首屏请求体积约降 88%；判定、玩法与缺图回退不变。
  * v0.35：美术收尾——主角补蹲 / 卧两张射击帧（共 13 张动作帧）；八种敌人各补一张攻击 / 蓄力动作帧
  *        （预警瞄准或近战贴脸时替换立绘，按像素扫描标定缩放）；新增 4 张无线电头像接入开场简报，
  *        3 张关键剧情插画用于标题主视觉与终幕背景交叉淡入；缺图仍自动回退程序化画法。
@@ -1534,6 +1538,8 @@
     const keep = options.preserveBuild ? build : null;
     const keepWeapon = options.preserveBuild ? weapon : null;
     const level = currentLevel();
+    // 启动时的占位重置不加载关卡素材，等真正开局 / 切关再按需拉取
+    if (!options.deferArt) ensureLevelArt(levelIndex);
     blocks = level.blocks;
     platforms = makePlatforms(level);
     player = {
@@ -1607,6 +1613,17 @@
 
   function makeEnemies() {
     return currentLevel().enemies.map(def => Object.assign({ flash: 0, dead: false }, def));
+  }
+
+  // 按关按需加载：当前关背景 + 敌人（首次）+ 当前关 Boss 素材；顺便预取下一关背景。
+  function ensureLevelArt(idx) {
+    const lv = LEVELS[idx];
+    if (!lv) return;
+    ensureSceneArt(lv.id);
+    ensureEnemyArt();
+    if (lv.bossKind) ensureBossArt(lv.bossKind);
+    const next = LEVELS[idx + 1];
+    if (next) ensureSceneArt(next.id);
   }
 
   // 切关与推进：关卡数据、出生点、战场都跟着 levelIndex 走；Build 跨关保留。
@@ -3852,6 +3869,7 @@
     if (winTimer > 0) {
       winTimer -= dt;
       if (winTimer <= 0) {
+        if (levelIndex >= LEVELS.length - 1) ensureEndingArt();
         state = levelIndex >= LEVELS.length - 1 ? 'ending' : 'win';
         sfx('victory');
         recordWin();
@@ -4035,6 +4053,7 @@
     if (winTimer > 0) {
       winTimer -= dt;
       if (winTimer <= 0) {
+        if (levelIndex >= LEVELS.length - 1) ensureEndingArt();
         state = levelIndex >= LEVELS.length - 1 ? 'ending' : 'win';
         sfx('victory');
         recordWin();
@@ -4424,6 +4443,27 @@
   // ---------- 位图场景层（L3） ----------
   // 每关一张手绘感背景，按“地平线落在脚边”的比例缩放，并随镜头做低倍率视差；
   // 图片没加载成功时，drawBackground 仍然走原来的程序化远景。
+  // ---------- 位图素材按需加载（v0.36） ----------
+  // 标题页只加载主角 / 头像 / 标题主视觉；进入关卡时按需加载当前关背景、敌人（首次）与当前 Boss 素材；
+  // 终幕插画等真正进入结局再加载。所有请求都计入进度，标题页左下角显示载入进度。
+  const assetProgress = { total: 0, done: 0 };
+  const requestedAssets = new Set();
+
+  function requestImage(src, onload) {
+    if (typeof Image !== 'function' || typeof document === 'undefined') return null;
+    if (requestedAssets.has(src)) return null;
+    requestedAssets.add(src);
+    assetProgress.total += 1;
+    const img = new Image();
+    img.onload = () => {
+      assetProgress.done += 1;
+      try { onload(img); } catch (err) { /* 忽略单张处理失败，缺图自动回退 */ }
+    };
+    img.onerror = () => { assetProgress.done += 1; };
+    img.src = src;
+    return img;
+  }
+
   const BACKDROPS = {
     'level-1': { src: 'assets/bg-level1.jpg', fit: 800 },
     'level-2': { src: 'assets/bg-level2b.jpg', fit: 820 },
@@ -4434,13 +4474,29 @@
   };
   const sceneArt = {};
 
-  function loadSceneArt() {
-    if (typeof Image !== 'function' || typeof document === 'undefined') return;
-    Object.keys(BACKDROPS).forEach(id => {
-      const img = new Image();
-      img.onload = () => { sceneArt[id] = img; };
-      img.src = BACKDROPS[id].src;
-    });
+  function ensureSceneArt(levelId) {
+    if (sceneArt[levelId]) return;
+    const def = BACKDROPS[levelId];
+    if (!def) return;
+    requestImage(def.src, img => { sceneArt[levelId] = img; });
+  }
+
+  // 标题页载入进度：只在仍有未完成请求时显示，全部就绪后自动消失。
+  function drawAssetProgress() {
+    if (assetProgress.total === 0 || assetProgress.done >= assetProgress.total) return;
+    const w = 220;
+    const h = 6;
+    const x = 28;
+    const y = H - 42;
+    const k = clamp(assetProgress.done / assetProgress.total, 0, 1);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#9faa9f';
+    ctx.font = '600 12px "PingFang SC", sans-serif';
+    ctx.fillText('素材载入中 ' + assetProgress.done + ' / ' + assetProgress.total, x, y - 10);
+    ctx.fillStyle = 'rgba(87,208,195,.2)';
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = '#57d0c3';
+    ctx.fillRect(x, y, w * k, h);
   }
 
   // ---------- 剧情插画 / 无线电头像（v0.35） ----------
@@ -4459,17 +4515,19 @@
   };
   const portraitArt = {};
 
-  function loadStoryArt() {
-    if (typeof Image !== 'function' || typeof document === 'undefined') return;
-    Object.keys(STORY_ART).forEach(key => {
-      const img = new Image();
-      img.onload = () => { storyArt[key] = img; };
-      img.src = STORY_ART[key];
-    });
+  // 标题主视觉在启动时加载；终幕两张插画等进入结局时再加载。
+  function ensureTitleArt() {
+    requestImage(STORY_ART.entry, img => { storyArt.entry = img; });
+  }
+
+  function ensureEndingArt() {
+    requestImage(STORY_ART.truth, img => { storyArt.truth = img; });
+    requestImage(STORY_ART.farewell, img => { storyArt.farewell = img; });
+  }
+
+  function loadPortraits() {
     Object.keys(PORTRAIT_SPRITES).forEach(key => {
-      const img = new Image();
-      img.onload = () => { portraitArt[key] = img; };
-      img.src = PORTRAIT_SPRITES[key];
+      requestImage(PORTRAIT_SPRITES[key], img => { portraitArt[key] = img; });
     });
   }
 
@@ -6636,26 +6694,25 @@
   const enemyHitArt = {};
   const enemyAttackArt = {};
 
-  function loadEnemyArt() {
-    if (typeof Image !== 'function' || typeof document === 'undefined') return;
+  // 敌人素材首次进入战斗时加载一次（立绘 + 攻击帧）。
+  let enemyArtRequested = false;
+  function ensureEnemyArt() {
+    if (enemyArtRequested) return;
+    enemyArtRequested = true;
     Object.keys(ENEMY_SPRITES).forEach(type => {
-      const img = new Image();
-      img.onload = () => {
+      requestImage(ENEMY_SPRITES[type], img => {
         const keyed = keyOutImage(img);
         if (keyed) {
           enemyArt[type] = keyed;
           enemyHitArt[type] = makeHitFrame(keyed);
         }
-      };
-      img.src = ENEMY_SPRITES[type];
+      });
     });
     Object.keys(ENEMY_ATTACK_SPRITES).forEach(type => {
-      const img = new Image();
-      img.onload = () => {
+      requestImage(ENEMY_ATTACK_SPRITES[type], img => {
         const keyed = keyOutImage(img);
         if (keyed) enemyAttackArt[type] = keyed;
-      };
-      img.src = ENEMY_ATTACK_SPRITES[type];
+      });
     });
   }
 
@@ -6974,18 +7031,29 @@
     echoStrike: { h: 273, ax: 0.598, cy: -181.8, visor: [-20.2, -220.2] },
   };
 
-  function loadBossArt() {
-    if (typeof Image !== 'function' || typeof document === 'undefined') return;
-    Object.keys(BOSS_ART).forEach(key => {
-      const img = new Image();
-      img.onload = () => {
+  // 每台 Boss 只在自己的关卡加载对应拆件与动作帧，避免开局一次性拉满 21 张。
+  const BOSS_ART_BY_KIND = {
+    resonator: ['resonatorBody', 'resonatorArm', 'resonatorWindup', 'resonatorStrike'],
+    ironchew: ['ironchewBody', 'ironchewWindup', 'ironchewStrike'],
+    multiarm: ['multiarmBody', 'multiarmArm', 'multiarmWindup', 'multiarmStrike'],
+    gatekeeper: ['gatekeeperPod', 'gatekeeperShield', 'gatekeeperWindup', 'gatekeeperStrike'],
+    hatchery: ['hatcheryRing', 'hatcheryWindup', 'hatcheryStrike'],
+    echoLeader: ['echoBody', 'echoWindup', 'echoStrike'],
+  };
+  const bossArtRequested = {};
+
+  function ensureBossArt(kind) {
+    const keys = BOSS_ART_BY_KIND[kind];
+    if (!keys || bossArtRequested[kind]) return;
+    bossArtRequested[kind] = true;
+    keys.forEach(key => {
+      requestImage(BOSS_ART[key], img => {
         const keyed = keyOutImage(img);
         if (keyed) {
           bossArt[key] = keyed;
           bossHitArt[key] = makeHitFrame(keyed);
         }
-      };
-      img.src = BOSS_ART[key];
+      });
     });
   }
 
@@ -7840,8 +7908,7 @@
     if (typeof document.createElement !== 'function') return;
     Object.keys(HERO_FRAMES).forEach(name => {
       const cfg = HERO_FRAMES[name];
-      const img = new Image();
-      img.onload = () => {
+      requestImage(cfg.src, img => {
         const keyed = keyOutImage(img);
         if (!keyed) return;
         heroArt.frames[name] = { img: keyed, cfg };
@@ -7850,9 +7917,7 @@
           heroArt.keyed = keyed;
           heroArt.ready = true;
         }
-      };
-      img.onerror = () => { if (name === 'stand') heroArt.ready = false; };
-      img.src = cfg.src;
+      });
     });
   }
 
@@ -8707,6 +8772,7 @@
 
     if (state === 'title') {
       drawTitleBackdrop();
+      drawAssetProgress();
       ctx.textAlign = 'center';
       ctx.fillStyle = '#e9e5d9';
       ctx.font = '700 54px "PingFang SC", sans-serif';
@@ -8721,7 +8787,7 @@
       ctx.fillRect(W / 2 - lineW / 2, 208, lineW, 2);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.35', W / 2, 238);
+      ctx.fillText('灰盒可玩原型 v0.36', W / 2, 238);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('三年前，一支救援队在禁区失联；白塔封锁了整片区域。', W / 2, 288);
@@ -8843,6 +8909,7 @@
     }
 
     if (state === 'ending') {
+      ensureEndingArt();
       const fade = clamp(endingT / 0.8, 0, 1);
       const truthArt = storyArt.truth;
       const farewellArt = storyArt.farewell;
@@ -9559,6 +9626,9 @@
     get enemyArt() { return enemyArt; },
     get enemyHitArt() { return enemyHitArt; },
     get enemyAttackArt() { return enemyAttackArt; },
+    get assetProgress() { return assetProgress; },
+    get requestedAssets() { return requestedAssets; },
+    ensureSceneArt, ensureBossArt, ensureEnemyArt, ensureEndingArt, ensureLevelArt,
     get enemyAttackCfg() { return ENEMY_ATTACK_CFG; },
     enemyAttackPose,
     get storyArt() { return storyArt; },
@@ -9577,11 +9647,9 @@
   layoutTouch();
   applyVolume();
   loadHeroArt();
-  loadSceneArt();
-  loadStoryArt();
-  loadEnemyArt();
-  loadBossArt();
-  resetGame();
+  loadPortraits();
+  ensureTitleArt();
+  resetGame({ quiet: true, deferArt: true });
   state = 'title';
   requestAnimationFrame(frame);
 })();
