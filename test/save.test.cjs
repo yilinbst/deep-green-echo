@@ -27,18 +27,20 @@ test('首次启动没有存档时用默认设置，写档结构完整', () => {
 
   assert.equal(api.storageKey, KEY);
   assert.equal(api.loadSave(), null, '空存储应返回 null');
-  assert.equal(api.settings.volume, 4);
+  assert.equal(api.settings.sfxVolume, 4);
   assert.equal(api.settings.musicVolume, 4);
+  assert.equal(api.settings.haptics, true);
   assert.equal(api.muted, false);
   assert.equal(api.hasSaveRecord(), false);
 
   assert.equal(api.saveGame(), true);
   const raw = readRaw(api);
-  assert.equal(raw.version, 4);
+  assert.equal(raw.version, 5);
   assert.deepEqual(raw.logs, []);
   assert.deepEqual(raw.settings, {
-    volume: 4, musicVolume: 4, shake: 1, flash: true, touchLayout: 'right', difficulty: 'normal', music: true,
+    sfxVolume: 4, musicVolume: 4, haptics: true, shake: 1, flash: true, touchLayout: 'right', difficulty: 'normal', music: true,
     keys: { left: 'KeyA', right: 'KeyD', jump: 'Space', roll: 'ShiftLeft', stance: 'KeyS', fire: 'KeyJ', switch: 'KeyK', interact: 'KeyE', support: 'KeyF' },
+    padKeys: { jump: 0, roll: 1, fire: 2, switch: 3, stance: 4, aim: 5, support: 6, interact: 7 },
   });
   assert.equal(raw.muted, false);
   assert.deepEqual(raw.progress, { farthest: 0, checkpoints: 0, level: 0, byLevel: {} });
@@ -49,8 +51,8 @@ test('设置与静音改动立即落盘，并在下次启动时恢复', () => {
   const api = loadGame();
   api.openSettings('title');
 
-  api.adjustSetting(-1);            // 音量 4 → 3
-  api.moveSettings(3);              // 跳过音乐音量 / 音效输出
+  api.adjustSetting(-1);            // 音效音量 4 → 3
+  api.moveSettings(4);              // 跳过音乐音量 / 音效输出 / 触觉，到震屏
   api.adjustSetting(1);             // 震屏 全 → 关
   api.moveSettings(1);
   api.adjustSetting(1);             // 闪白 开 → 关
@@ -60,13 +62,14 @@ test('设置与静音改动立即落盘，并在下次启动时恢复', () => {
 
   const raw = readRaw(api);
   assert.deepEqual(raw.settings, {
-    volume: 3, musicVolume: 4, shake: 0, flash: false, touchLayout: 'left', difficulty: 'normal', music: true,
+    sfxVolume: 3, musicVolume: 4, haptics: true, shake: 0, flash: false, touchLayout: 'left', difficulty: 'normal', music: true,
     keys: { left: 'KeyA', right: 'KeyD', jump: 'Space', roll: 'ShiftLeft', stance: 'KeyS', fire: 'KeyJ', switch: 'KeyK', interact: 'KeyE', support: 'KeyF' },
+    padKeys: { jump: 0, roll: 1, fire: 2, switch: 3, stance: 4, aim: 5, support: 6, interact: 7 },
   });
   assert.equal(raw.muted, true);
 
   const again = loadGame({ localStorage: api.storage });
-  assert.equal(again.settings.volume, 3);
+  assert.equal(again.settings.sfxVolume, 3);
   assert.equal(again.settings.shake, 0);
   assert.equal(again.settings.flash, false);
   assert.equal(again.settings.touchLayout, 'left');
@@ -134,21 +137,26 @@ test('通关记录次数与最佳用时，重开也不清零', () => {
 test('损坏的 JSON 或错误字段都回退默认，不抛错', () => {
   const broken = loadGame({ storageSeed: { [KEY]: '{not json' } });
   assert.equal(broken.loadSave(), null);
-  assert.equal(broken.settings.volume, 4);
+  assert.equal(broken.settings.sfxVolume, 4);
+  assert.equal(broken.settings.haptics, true);
   assert.equal(broken.save.progress.farthest, 0);
 
   const wrongTypes = loadGame({
     storageSeed: {
       [KEY]: JSON.stringify({
-        settings: { volume: 'loud', shake: 0.7, flash: 'yes', touchLayout: 'up' },
+        settings: { volume: 'loud', sfxVolume: 'max', musicVolume: 9, haptics: 'yes', shake: 0.7, flash: 'yes', touchLayout: 'up', padKeys: { jump: 8, roll: 1, fire: 99, switch: 1.5, stance: -1, aim: 5, support: 'x', interact: 7 } },
         progress: { farthest: -5, checkpoints: 'x' },
         stats: { wins: -3, bestTime: 'fast', downs: 2.7 },
       }),
     },
   });
-  assert.equal(wrongTypes.settings.volume, 4, '非法音量应回退默认');
-  assert.equal(wrongTypes.settings.musicVolume, 4, '旧档缺音乐音量字段时回退默认');
+  assert.equal(wrongTypes.settings.sfxVolume, 4, '非法音效音量应回退默认');
+  assert.equal(wrongTypes.settings.musicVolume, 5, '越界音乐音量应钳到 5 档');
+  assert.equal(wrongTypes.settings.haptics, true, '非布尔触觉开关应回退默认');
   assert.equal(wrongTypes.settings.shake, 1, '非法档位应回退默认');
+  assert.deepEqual({ ...wrongTypes.settings.padKeys }, {
+    jump: 0, roll: 1, fire: 2, switch: 3, stance: 4, aim: 5, support: 6, interact: 7,
+  }, '保留键 / 越界 / 非整数 / 重复项应逐项回退默认');
   assert.equal(wrongTypes.settings.flash, true);
   assert.equal(wrongTypes.settings.touchLayout, 'right');
   assert.equal(wrongTypes.save.progress.farthest, 0);
@@ -162,11 +170,24 @@ test('只写了部分字段的存档也能读，缺的走默认', () => {
   const api = loadGame({
     storageSeed: { [KEY]: JSON.stringify({ settings: { volume: 1 } }) },
   });
-  assert.equal(api.settings.volume, 1);
-  assert.equal(api.settings.musicVolume, 4);
+  // v4 及更早的单音量旧档：迁移为音效音量，缺失的音乐音量沿用旧值。
+  assert.equal(api.settings.sfxVolume, 1);
+  assert.equal(api.settings.musicVolume, 1);
+  assert.equal(api.settings.haptics, true);
   assert.equal(api.settings.shake, 1);
   assert.equal(api.muted, false);
   assert.equal(api.save.stats.wins, 0);
+
+  // v4 档：只有 volume + musicVolume，单独保留音乐音量，不跟随旧主音量。
+  const v4 = loadGame({
+    storageSeed: { [KEY]: JSON.stringify({ version: 4, settings: { volume: 2, musicVolume: 5 } }) },
+  });
+  assert.equal(v4.settings.sfxVolume, 2);
+  assert.equal(v4.settings.musicVolume, 5);
+  assert.equal(v4.settings.haptics, true, '旧档缺触觉字段时默认开启');
+  assert.deepEqual({ ...v4.settings.padKeys }, {
+    jump: 0, roll: 1, fire: 2, switch: 3, stance: 4, aim: 5, support: 6, interact: 7,
+  }, '旧档缺手柄键位时回退默认');
 });
 
 test('没有 localStorage 时静默降级，玩法不受影响', () => {

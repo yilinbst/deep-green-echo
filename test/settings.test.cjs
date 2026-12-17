@@ -50,13 +50,14 @@ function fakeAudio() {
 
 test('默认设置与音量档位映射', () => {
   const api = loadGame();
-  assert.equal(api.settings.volume, 4);
+  assert.equal(api.settings.sfxVolume, 4);
   assert.equal(api.settings.musicVolume, 4);
+  assert.equal(api.settings.haptics, true);
   assert.equal(api.settings.shake, 1);
   assert.equal(api.settings.flash, true);
   assert.equal(api.settings.touchLayout, 'right');
-  assert.equal(api.volumeGain(), 0.4);
-  assert.equal(api.musicGain(), 0.8);
+  assert.equal(api.sfxGain(), 0.4);
+  assert.equal(api.musicGain(), 0.4);
 });
 
 test('暂停菜单：继续、进设置、回标题', () => {
@@ -95,14 +96,14 @@ test('设置项：音量上下限、震屏档位、闪白、触屏布局', () =>
   assert.equal(api.settingsIndex, 0);
 
   api.adjustSetting(1);
-  assert.equal(api.settings.volume, 5);
+  assert.equal(api.settings.sfxVolume, 5);
   api.adjustSetting(1);
-  assert.equal(api.settings.volume, 5, '音量上限为 5 档');
+  assert.equal(api.settings.sfxVolume, 5, '音量上限为 5 档');
   for (let i = 0; i < 10; i += 1) api.adjustSetting(-1);
-  assert.equal(api.settings.volume, 0);
-  assert.equal(api.volumeGain(), 0);
+  assert.equal(api.settings.sfxVolume, 0);
+  assert.equal(api.sfxGain(), 0);
 
-  api.moveSettings(3);
+  api.moveSettings(4);
   assert.equal(api.settingsItems[api.settingsIndex].id, 'shake');
   api.adjustSetting(1);
   assert.equal(api.settings.shake, 0);
@@ -138,7 +139,7 @@ test('设置里的音效输出与 M 键共用同一个静音状态', () => {
   assert.equal(api.settingsValue('mute'), '静音');
 });
 
-test('音乐音量分轨：独立于主音量调节、0 档停止音乐调度并写档', () => {
+test('音乐音量分轨：独立于音效音量调节、0 档停止音乐调度并写档', () => {
   const api = loadGame();
   api.openSettings('title');
   api.moveSettings(1);
@@ -149,8 +150,8 @@ test('音乐音量分轨：独立于主音量调节、0 档停止音乐调度并
   assert.equal(api.settings.musicVolume, 5);
   api.adjustSetting(1);
   assert.equal(api.settings.musicVolume, 5, '音乐音量上限为 5 档');
-  assert.equal(api.musicGain(), 1);
-  assert.equal(api.settings.volume, 4, '调音乐音量不应改动主音量');
+  assert.equal(api.musicGain(), 0.5);
+  assert.equal(api.settings.sfxVolume, 4, '调音乐音量不应改动音效音量');
 
   for (let i = 0; i < 8; i += 1) api.adjustSetting(-1);
   assert.equal(api.settings.musicVolume, 0);
@@ -158,10 +159,10 @@ test('音乐音量分轨：独立于主音量调节、0 档停止音乐调度并
 
   const raw = JSON.parse(api.storage.getItem(api.storageKey));
   assert.equal(raw.settings.musicVolume, 0);
-  assert.equal(raw.settings.volume, 4);
+  assert.equal(raw.settings.sfxVolume, 4);
   const again = loadGame({ localStorage: api.storage });
   assert.equal(again.settings.musicVolume, 0);
-  assert.equal(again.settings.volume, 4);
+  assert.equal(again.settings.sfxVolume, 4);
 
   // 主增益只作用在 bus 上；音乐调度在 0 档应直接返回 false
   const fake = fakeAudio();
@@ -209,15 +210,23 @@ test('受击闪白可以在设置里关掉', () => {
   assert.equal(off.screenFlash, 0);
 });
 
-test('音量档位作用到音频主增益', () => {
+test('音量档位：主增益只做静音开关，音效 / 音乐各自缩放声源峰值', () => {
   const fake = fakeAudio();
   const api = loadGame({ AudioContext: function FakeAudioContext() { return fake.ctx; } });
 
   api.sfx('rifle');
   assert.equal(fake.gains.length > 0, true);
-  assert.ok(Math.abs(fake.gains[0].gain.value - 0.4) < 1e-9, '4/5 档应映射到 0.4');
+  assert.equal(fake.gains[0].gain.value, 1, '未静音时主增益保持 1，分轨缩放不落在主增益上');
 
   api.openSettings('title');
-  api.adjustSetting(-1);
-  assert.ok(Math.abs(fake.gains[0].gain.value - 0.3) < 1e-9, '3/5 档应映射到 0.3');
+  api.adjustSetting(-1); // 音效 4 → 3
+  assert.equal(fake.gains[0].gain.value, 1, '调整音效音量不改主增益');
+  assert.ok(Math.abs(api.sfxGain() - 0.3) < 1e-9, '3/5 档应映射到 0.3');
+  assert.ok(Math.abs(api.musicGain() - 0.4) < 1e-9, '音乐音量不受音效音量影响');
+
+  // 静音开关才把主增益压到 0，恢复后回到 1
+  api.toggleMute();
+  assert.equal(fake.gains[0].gain.value, 0, '静音时主增益为 0');
+  api.toggleMute();
+  assert.equal(fake.gains[0].gain.value, 1, '取消静音后主增益恢复 1');
 });

@@ -119,7 +119,7 @@ test('回声档案：每关检查点旁可收集并写入存档 v4，重复收�
   api.collectLog(lg);
   assert.equal(api.saveLogs.filter(id => id === lg.id).length, 1, '重复收集不重复记录');
   const raw = JSON.parse(api.storage.getItem(api.storageKey));
-  assert.equal(raw.version, 4);
+  assert.equal(raw.version, 5);
   assert.ok(raw.logs.includes(lg.id));
   // 重新进关，已收录的档案不再出现
   api.loadLevel(0);
@@ -149,7 +149,7 @@ test('存档 v3 迁移：旧档没有 logs 字段时自动补空数组，已收�
   assert.equal(old.saveLogs.length, 0);
   old.saveGame();
   const raw = JSON.parse(old.storage.getItem(KEY));
-  assert.equal(raw.version, 4);
+  assert.equal(raw.version, 5);
   assert.equal(raw.logs.length, 0);
 
   const dirty = Object.assign({}, v3, { version: 4, logs: ['log-1', 'bad-id', 'log-1', 42] });

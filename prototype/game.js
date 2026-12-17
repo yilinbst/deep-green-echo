@@ -1,4 +1,8 @@
-/* 深绿回声 · 灰盒原型 v0.50
+/* 深绿回声 · 灰盒原型 v0.51
+ * v0.51：设置与输入体验——音效 / 音乐拆成两条完全独立的总线增益（各 0–5 档，互不影响，
+ *        旧档 volume 自动迁移为 sfxVolume 与缺失的 musicVolume，存档升 v5）；按键设置新增「键盘 / 手柄」
+ *        页签，手柄 8 个动作支持捕获改键、冲突互换与一键恢复默认；新增 PWA manifest、192 / 512 图标
+ *        与震动触觉反馈开关（翻滚 / 受击 / 击破 Boss / 切换设置时触发）。
  * v0.50：图集打包二期——六台 Boss 共 25 帧按 Boss 合并为 6 张图集（atlas-boss-resonator / ironchew / multiarm /
  *        gatekeeper / hatchery / echo，合计 744 KB），每台 Boss 进关从 6 次左右单独请求降到 1 张图集；
  *        沿用一期切片与单图回退逻辑，进度仍按素材张数统计。
@@ -139,7 +143,7 @@
 (() => {
   'use strict';
 
-  const GAME_VERSION = 'v0.50';
+  const GAME_VERSION = 'v0.51';
   const canvas = document.getElementById('game');
   const ctx = canvas.getContext('2d');
   const W = 1280;
@@ -881,9 +885,26 @@
     'KeyO', 'KeyH', 'KeyT', 'KeyC', 'KeyL', 'KeyG', 'KeyB', 'KeyN',
     'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
   ];
+  // v0.51：手柄键位可重映射（默认沿用原 PAD_BUTTON_MAP 并补交互 / 救援信标）。
+  const DEFAULT_PAD_KEYS = {
+    jump: 0, roll: 1, fire: 2, switch: 3, stance: 4, aim: 5, support: 6, interact: 7,
+  };
+  const PAD_BIND_ITEMS = [
+    { id: 'jump', label: '跳跃' },
+    { id: 'roll', label: '翻滚' },
+    { id: 'fire', label: '射击' },
+    { id: 'switch', label: '切换武器' },
+    { id: 'stance', label: '蹲 / 卧' },
+    { id: 'aim', label: '索敌模式' },
+    { id: 'support', label: '战术支援：救援信标' },
+    { id: 'interact', label: '交互 / 开启改件 / 事件' },
+  ];
+  const PAD_RESERVED_BUTTONS = [8, 9, 16];
   let settings = {
-    volume: 4, musicVolume: 4, shake: 1, flash: true, touchLayout: 'right',
-    difficulty: 'normal', music: true, keys: Object.assign({}, DEFAULT_KEYS),
+    sfxVolume: 4, musicVolume: 4, shake: 1, flash: true, touchLayout: 'right',
+    difficulty: 'normal', music: true, haptics: true,
+    keys: Object.assign({}, DEFAULT_KEYS),
+    padKeys: Object.assign({}, DEFAULT_PAD_KEYS),
   };
   let lives = HARDCORE_LIVES;
   let screenFlash = 0;
@@ -896,7 +917,10 @@
   let settingsIndex = 0;
   let settingsReturn = 'title';
   let keysIndex = 0;
-  let keyCapture = null;   // 正在等待新按键的动作 id
+  let keyCapture = null;   // 正在等待新键盘按键的动作 id
+  let padCapture = null;   // 正在等待新柄键的动作 id
+  let keysTab = 'keyboard'; // 'keyboard' | 'gamepad'
+  let padCapturePrev = [];
   let keyNotice = '';      // 改键页底部提示（成功 / 冲突 / 保留键）
   // 标题页关卡选择：默认停在当前解锁的最高关。
   let selectedLevel = 0;
@@ -909,9 +933,10 @@
   ];
 
   const SETTINGS_ITEMS = [
-    { id: 'volume', label: '主音量' },
+    { id: 'sfxVolume', label: '音效音量' },
     { id: 'musicVolume', label: '音乐音量' },
     { id: 'mute', label: '音效输出' },
+    { id: 'haptics', label: '触觉反馈' },
     { id: 'shake', label: '震屏强度' },
     { id: 'flash', label: '受击闪白' },
     { id: 'touchLayout', label: '触屏布局' },
@@ -923,7 +948,7 @@
 
   // ---------- 存档（localStorage，缺失时静默降级） ----------
   const SAVE_KEY = 'dge.save.v1';
-  const SAVE_VERSION = 4;
+  const SAVE_VERSION = 5;
   let save = emptySave();
   let runFarthest = 0;
   let waterTick = 0;
@@ -965,14 +990,16 @@
     const data = {
       version: SAVE_VERSION,
       settings: {
-        volume: settings.volume,
+        sfxVolume: settings.sfxVolume,
         musicVolume: settings.musicVolume,
+        haptics: settings.haptics,
         shake: settings.shake,
         flash: settings.flash,
         touchLayout: settings.touchLayout,
         difficulty: settings.difficulty,
         music: settings.music,
         keys: Object.assign({}, settings.keys),
+        padKeys: Object.assign({}, settings.padKeys),
       },
       muted: muted,
       progress: {
@@ -1020,8 +1047,11 @@
     if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
 
     const s = data.settings && typeof data.settings === 'object' ? data.settings : {};
-    settings.volume = Math.round(numberOr(s.volume, settings.volume, 0, VOLUME_STEPS));
-    settings.musicVolume = Math.round(numberOr(s.musicVolume, settings.musicVolume, 0, VOLUME_STEPS));
+    // v5：音效 / 音乐完全独立分轨；旧档 volume 同时迁移为 sfxVolume 与缺失的 musicVolume。
+    const legacyVol = typeof s.volume === 'number' ? s.volume : undefined;
+    settings.sfxVolume = Math.round(numberOr(s.sfxVolume !== undefined ? s.sfxVolume : legacyVol, settings.sfxVolume, 0, VOLUME_STEPS));
+    settings.musicVolume = Math.round(numberOr(s.musicVolume !== undefined ? s.musicVolume : legacyVol, settings.musicVolume, 0, VOLUME_STEPS));
+    settings.haptics = typeof s.haptics === 'boolean' ? s.haptics : settings.haptics;
     settings.shake = SHAKE_LEVELS.indexOf(s.shake) >= 0 ? s.shake : settings.shake;
     settings.flash = typeof s.flash === 'boolean' ? s.flash : settings.flash;
     settings.touchLayout = s.touchLayout === 'left' || s.touchLayout === 'right' ? s.touchLayout : settings.touchLayout;
@@ -1038,6 +1068,17 @@
       loadedKeys[id] = code;
     }
     settings.keys = Object.assign({}, DEFAULT_KEYS, loadedKeys);
+    // 手柄键位迁移：旧档缺字段用默认；越界 / 保留键 / 重复项回退默认。
+    const rawPad = s.padKeys && typeof s.padKeys === 'object' ? s.padKeys : {};
+    const loadedPad = {};
+    for (const id of Object.keys(DEFAULT_PAD_KEYS)) {
+      const btn = rawPad[id];
+      if (typeof btn !== 'number' || !isFinite(btn) || btn < 0 || btn > 17 || Math.floor(btn) !== btn) continue;
+      if (PAD_RESERVED_BUTTONS.indexOf(btn) >= 0) continue;
+      if (Object.values(loadedPad).indexOf(btn) >= 0) continue;
+      loadedPad[id] = btn;
+    }
+    settings.padKeys = Object.assign({}, DEFAULT_PAD_KEYS, loadedPad);
     muted = typeof data.muted === 'boolean' ? data.muted : false;
 
     const p = data.progress && typeof data.progress === 'object' ? data.progress : {};
@@ -1270,17 +1311,29 @@
     return true;
   }
 
-  function volumeGain() {
-    return (settings.volume / VOLUME_STEPS) * VOLUME_GAIN;
+  // v0.51：音效 / 音乐两条完全独立的总线增益（都只在各自声源峰值上乘，干声与混响 / 回声一起缩放）。
+  function sfxGain() {
+    return (settings.sfxVolume / VOLUME_STEPS) * VOLUME_GAIN;
   }
 
-  // v0.41：音乐分轨音量（0~1），在音乐音符增益上独立缩放，与主音量（音效/总输出）解耦。
   function musicGain() {
-    return settings.musicVolume / VOLUME_STEPS;
+    return (settings.musicVolume / VOLUME_STEPS) * VOLUME_GAIN;
   }
 
+  // 主增益只负责总开关（静音 0 / 正常 1），不再参与分轨缩放。
   function applyVolume() {
-    if (audioMaster) audioMaster.gain.value = volumeGain();
+    if (audioMaster) audioMaster.gain.value = muted ? 0 : 1;
+  }
+
+  function buzz(ms) {
+    if (!settings.haptics) return false;
+    if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return false;
+    try {
+      navigator.vibrate(ms);
+      return true;
+    } catch (err) {
+      return false;
+    }
   }
 
   // 震屏强度抽成纯函数，方便断言“关掉震屏 = 完全没有位移”。
@@ -1317,11 +1370,20 @@
 
   // ---------- 手柄（Gamepad API 轮询） ----------
   const PAD_DEADZONE = 0.28;
-  const PAD_BUTTON_MAP = { jump: 0, roll: 1, fire: 2, switch: 3, stance: 4, aim: 5 };
   let padMoveX = 0;
   let padMoveY = 0;
   let padFireHeld = false;
-  let padPrev = { jump: false, roll: false, switch: false, stance: false, aim: false };
+  let padPrev = { jump: false, roll: false, switch: false, stance: false, aim: false, support: false, interact: false };
+
+  function padKeyFor(action) {
+    const v = settings.padKeys ? settings.padKeys[action] : undefined;
+    return typeof v === 'number' ? v : DEFAULT_PAD_KEYS[action];
+  }
+
+  function padButtonName(btn) {
+    const names = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Back', 'Start', 'L3', 'R3', '↑', '↓', '←', '→', 'Home'];
+    return names[btn] || ('按键 ' + btn);
+  }
 
   // 纯函数：把 Gamepad 快照翻译成游戏动作，脱离浏览器也能断言映射与死区。
   function padSnapshot(pad) {
@@ -1340,12 +1402,14 @@
     return {
       x: clamp(x, -1, 1),
       y: clamp(y, -1, 1),
-      jump: pressed(PAD_BUTTON_MAP.jump),
-      roll: pressed(PAD_BUTTON_MAP.roll),
-      fire: pressed(PAD_BUTTON_MAP.fire),
-      switch: pressed(PAD_BUTTON_MAP.switch),
-      stance: pressed(PAD_BUTTON_MAP.stance),
-      aim: pressed(PAD_BUTTON_MAP.aim),
+      jump: pressed(padKeyFor('jump')),
+      roll: pressed(padKeyFor('roll')),
+      fire: pressed(padKeyFor('fire')),
+      switch: pressed(padKeyFor('switch')),
+      stance: pressed(padKeyFor('stance')),
+      aim: pressed(padKeyFor('aim')),
+      support: pressed(padKeyFor('support')),
+      interact: pressed(padKeyFor('interact')),
     };
   }
 
@@ -1371,27 +1435,55 @@
       padMoveX = 0;
       padMoveY = 0;
       padFireHeld = false;
-      padPrev = { jump: false, roll: false, switch: false, stance: false, aim: false };
+      padPrev = { jump: false, roll: false, switch: false, stance: false, aim: false, support: false, interact: false };
       return false;
     }
     padMoveX = snap.x;
     padMoveY = snap.y;
-    if (state === 'play') {
+    if (state === 'play' && !bossReward) {
       if (snap.jump && !padPrev.jump) jumpBuffer = 0.12;
       if (snap.roll && !padPrev.roll) roll();
       if (snap.switch && !padPrev.switch) switchWeapon();
       if (snap.stance && !padPrev.stance) cycleStance();
       if (snap.aim && !padPrev.aim) cycleAimMode();
+      if (snap.support && !padPrev.support) deploySupport();
+      if (snap.interact && !padPrev.interact) {
+        const ev = nearestEvent();
+        if (ev) triggerEvent(ev);
+        else openReward();
+      }
     }
     padFireHeld = snap.fire;
-    padPrev = { jump: snap.jump, roll: snap.roll, switch: snap.switch, stance: snap.stance, aim: snap.aim };
+    padPrev = {
+      jump: snap.jump, roll: snap.roll, switch: snap.switch, stance: snap.stance,
+      aim: snap.aim, support: snap.support, interact: snap.interact,
+    };
     return true;
   }
 
+  // 手柄改键捕获：每帧扫一次按下的按钮，取新按下的第一个按钮完成绑定。
+  function pollPadCapture() {
+    if (state !== 'keys' || keysTab !== 'gamepad' || !padCapture) return;
+    const pad = firstConnectedPad();
+    if (!pad) return;
+    const btns = pad.buttons || [];
+    for (let i = 0; i < btns.length; i += 1) {
+      const b = btns[i];
+      const down = !!b && (b.pressed === true || (typeof b.value === 'number' && b.value > 0.5));
+      if (down && !padCapturePrev[i]) {
+        padCapturePrev[i] = true;
+        if (assignPadKey(padCapture, i)) padCapture = null;
+        return;
+      }
+      padCapturePrev[i] = down;
+    }
+  }
+
   function settingsValue(id) {
-    if (id === 'volume') return settings.volume + ' / ' + VOLUME_STEPS;
+    if (id === 'sfxVolume') return settings.sfxVolume + ' / ' + VOLUME_STEPS;
     if (id === 'musicVolume') return settings.musicVolume + ' / ' + VOLUME_STEPS;
     if (id === 'mute') return muted ? '静音' : '开启';
+    if (id === 'haptics') return settings.haptics ? '开' : '关';
     if (id === 'shake') return settings.shake === 0 ? '关' : settings.shake === 0.5 ? '半' : '全';
     if (id === 'flash') return settings.flash ? '开' : '关';
     if (id === 'music') return settings.music ? '开' : '关';
@@ -1437,6 +1529,8 @@
   function openKeySettings() {
     keysIndex = 0;
     keyCapture = null;
+    padCapture = null;
+    keysTab = 'keyboard';
     keyNotice = '';
     state = 'keys';
     sfx('menuConfirm');
@@ -1446,6 +1540,7 @@
   function closeKeySettings() {
     if (state !== 'keys') return false;
     keyCapture = null;
+    padCapture = null;
     keyNotice = '';
     state = 'settings';
     sfx('menuConfirm');
@@ -1453,22 +1548,75 @@
   }
 
   function keyItemRect(i) {
-    return { x: W / 2 - 320, y: 146 + i * 40, w: 640, h: 36 };
+    return { x: W / 2 - 320, y: 170 + i * 37, w: 640, h: 33 };
+  }
+
+  function keyTabRect(tab) {
+    return { x: W / 2 - 150 + (tab === 'gamepad' ? 150 : 0), y: 126, w: 140, h: 30 };
+  }
+
+  function switchKeysTab(tab) {
+    keysTab = tab || (keysTab === 'keyboard' ? 'gamepad' : 'keyboard');
+    keysIndex = 0;
+    keyCapture = null;
+    padCapture = null;
+    keyNotice = '';
+    sfx('menuMove');
+    return keysTab;
+  }
+
+  function keyBindItems() {
+    return keysTab === 'gamepad' ? PAD_BIND_ITEMS : KEY_BIND_ITEMS;
   }
 
   function moveKeyIndex(dir) {
-    const total = KEY_BIND_ITEMS.length + 1;
+    const total = keyBindItems().length + 1;
     keysIndex = (keysIndex + dir + total) % total;
-    if (!keyCapture) keyNotice = '';
+    if (!keyCapture && !padCapture) keyNotice = '';
     sfx('menuMove');
     return keysIndex;
   }
 
   function activateKeyItem() {
-    if (keysIndex >= KEY_BIND_ITEMS.length) return resetKeysToDefault();
-    keyCapture = KEY_BIND_ITEMS[keysIndex].id;
+    const items = keyBindItems();
+    if (keysIndex >= items.length) return resetKeysToDefault();
+    if (keysTab === 'gamepad') {
+      padCapture = items[keysIndex].id;
+      padCapturePrev = [];
+      keyCapture = null;
+    } else {
+      keyCapture = items[keysIndex].id;
+      padCapture = null;
+    }
     keyNotice = '';
     sfx('card');
+    return true;
+  }
+
+  function assignPadKey(actionId, btn) {
+    if (!Object.prototype.hasOwnProperty.call(DEFAULT_PAD_KEYS, actionId) || typeof btn !== 'number') return false;
+    if (!isFinite(btn) || Math.floor(btn) !== btn || btn < 0 || btn > 17) return false;
+    if (PAD_RESERVED_BUTTONS.indexOf(btn) >= 0) {
+      keyNotice = '「' + padButtonName(btn) + '」保留给系统 / 菜单操作，请换一个按钮';
+      sfx('empty');
+      return false;
+    }
+    if (padKeyFor(actionId) === btn) {
+      keyNotice = '';
+      return true;
+    }
+    let swapped = null;
+    for (const id of Object.keys(DEFAULT_PAD_KEYS)) {
+      if (id !== actionId && padKeyFor(id) === btn) swapped = id;
+    }
+    const prev = padKeyFor(actionId);
+    settings.padKeys[actionId] = btn;
+    if (swapped) settings.padKeys[swapped] = prev;
+    saveGame();
+    sfx('menuConfirm');
+    const labelOf = id => (PAD_BIND_ITEMS.find(k => k.id === id) || { label: id }).label;
+    keyNotice = labelOf(actionId) + ' → ' + padButtonName(btn)
+      + (swapped ? '（与「' + labelOf(swapped) + '」互换）' : '');
     return true;
   }
 
@@ -1499,9 +1647,15 @@
   }
 
   function resetKeysToDefault() {
-    settings.keys = Object.assign({}, DEFAULT_KEYS);
+    if (keysTab === 'gamepad') {
+      settings.padKeys = Object.assign({}, DEFAULT_PAD_KEYS);
+      keyNotice = '已恢复默认手柄键位';
+    } else {
+      settings.keys = Object.assign({}, DEFAULT_KEYS);
+      keyNotice = '已恢复默认键位';
+    }
     keyCapture = null;
-    keyNotice = '已恢复默认键位';
+    padCapture = null;
     saveGame();
     sfx('menuConfirm');
     return true;
@@ -1605,7 +1759,6 @@
   function musicUpdate(dt) {
     if (!settings.music || muted || !audioCtx || settings.musicVolume <= 0) return false;
     if (state === 'pause' || state === 'settings') return false;
-    const mv = musicGain();
     const mood = musicMood();
     // 换层时立刻重排下一拍，鼓点不会拖在半空
     if (mood !== musicLayer) {
@@ -1621,17 +1774,17 @@
     const offset = (levelIndex * 2) % scale.length;
     const root = scale[(musicStep + offset) % scale.length];
     // 底层：低音持续
-    tone(root, 0.62, { type: 'sine', gain: 0.05 * mv, wet: 0.35 });
+    tone(root, 0.62, { type: 'sine', gain: 0.05, wet: 0.35, music: true });
     // 中层：八度跳进，进了战斗才出现
-    if (musicLayer >= 1) tone(root * 2, 0.26, { type: 'triangle', gain: 0.022 * mv, wet: 0.45 });
+    if (musicLayer >= 1) tone(root * 2, 0.26, { type: 'triangle', gain: 0.022, wet: 0.45, music: true });
     // 和声：每四拍换一次五度；Boss 战再叠一层高八度五度
     if (musicStep % 4 === 3) {
-      tone(root * 1.5, 0.7, { type: 'sine', gain: 0.02 * mv, wet: 0.5 });
-      if (bossMood) tone(root * 2.5, 0.5, { type: 'triangle', gain: 0.016 * mv, wet: 0.55 });
+      tone(root * 1.5, 0.7, { type: 'sine', gain: 0.02, wet: 0.5, music: true });
+      if (bossMood) tone(root * 2.5, 0.5, { type: 'triangle', gain: 0.016, wet: 0.55, music: true });
     }
     // 二阶段之后补一层高频脉冲，把紧张度再抬一档
     if (musicLayer >= 3 && musicStep % 2 === 0) {
-      tone(root * 4, 0.12, { type: 'square', gain: 0.012 * mv, wet: 0.3 });
+      tone(root * 4, 0.12, { type: 'square', gain: 0.012, wet: 0.3, music: true });
     }
     musicStep += 1;
     return true;
@@ -1698,14 +1851,17 @@
   function adjustSetting(dir) {
     const item = SETTINGS_ITEMS[settingsIndex];
     if (!item) return false;
-    if (item.id === 'volume') {
-      settings.volume = clamp(settings.volume + dir, 0, VOLUME_STEPS);
+    if (item.id === 'sfxVolume') {
+      settings.sfxVolume = clamp(settings.sfxVolume + dir, 0, VOLUME_STEPS);
       applyVolume();
     } else if (item.id === 'musicVolume') {
       settings.musicVolume = clamp(settings.musicVolume + dir, 0, VOLUME_STEPS);
       if (settings.musicVolume > 0) musicT = 0;
     } else if (item.id === 'mute') {
       toggleMute();
+    } else if (item.id === 'haptics') {
+      settings.haptics = !settings.haptics;
+      if (settings.haptics) buzz(18);
     } else if (item.id === 'shake') {
       const at = SHAKE_LEVELS.indexOf(settings.shake);
       settings.shake = SHAKE_LEVELS[(at + dir + SHAKE_LEVELS.length) % SHAKE_LEVELS.length];
@@ -1746,7 +1902,7 @@
   }
 
   function settingsItemRect(i) {
-    return { x: W / 2 - 300, y: 176 + i * 44, w: 600, h: 38 };
+    return { x: W / 2 - 300, y: 168 + i * 40, w: 600, h: 36 };
   }
 
   // 平台实例化：移动平台保留基准点，避免运行时位置污染关卡数据。
@@ -2863,6 +3019,7 @@
     if (!isTopdown()) player.h = PLAYER.rollH;
     // 俯视关是冲刺而不是翻滚，用另一套更“擦地”的音色
     sfx(isTopdown() ? 'dash' : 'roll');
+    buzz(12);
   }
 
   function tryJump() {
@@ -3435,7 +3592,7 @@
 
   function buildAudioBus(c) {
     audioMaster = c.createGain();
-    audioMaster.gain.value = volumeGain();
+    audioMaster.gain.value = muted ? 0 : 1;
     // 压缩器把爆炸与连射压在一起，避免叠加削顶；不支持时直接接扬声器。
     if (typeof c.createDynamicsCompressor === 'function') {
       audioComp = c.createDynamicsCompressor();
@@ -3517,6 +3674,7 @@
 
   function toggleMute() {
     muted = !muted;
+    applyVolume();
     saveGame();
     showToast(muted ? '音效：已静音（M 恢复）' : '音效：开启');
     return muted;
@@ -3532,7 +3690,7 @@
     osc.type = o.type || 'sine';
     osc.frequency.setValueAtTime(freq, t0);
     if (o.to) osc.frequency.exponentialRampToValueAtTime(Math.max(20, o.to), t0 + dur);
-    const peak = o.gain === undefined ? 0.18 : o.gain;
+    const peak = (o.gain === undefined ? 0.18 : o.gain) * (o.music ? musicGain() : sfxGain());
     g.gain.setValueAtTime(0.0001, t0);
     g.gain.linearRampToValueAtTime(peak, t0 + 0.01);
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
@@ -3560,7 +3718,7 @@
     bp.frequency.value = o.filter || 1200;
     bp.Q.value = o.q === undefined ? 0.8 : o.q;
     const g = c.createGain();
-    const peak = o.gain === undefined ? 0.2 : o.gain;
+    const peak = (o.gain === undefined ? 0.2 : o.gain) * (o.music ? musicGain() : sfxGain());
     g.gain.setValueAtTime(peak, t0);
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     src.connect(bp);
@@ -4115,6 +4273,7 @@
     if (settings.flash) screenFlash = 0.2;
     if (bossArena.active && !bossArena.cleared) bossFightHits += 1;
     sfx('hurt');
+    buzz(35);
     // 只剩一格血时补一声心跳，提醒玩家进入危险区间
     if (!isHardcore() && player.hp === 1) sfx('lowHealth');
     burst(player.x, player.y - player.h * 0.6, '#ff8a6a', 10, 210);
@@ -4245,6 +4404,7 @@
   // ---------- 更新 ----------
   function update(dt) {
     pollGamepad();
+    pollPadCapture();
     elapsed += dt;
     // 结局页的逐行浮现计时：只在刚进入结局时归零
     if (state === 'ending' && prevState !== 'ending') endingT = 0;
@@ -4694,6 +4854,7 @@
     if (e.type === 'boss') {
       bossDeath = { kind: e.bossKind || 'resonator', x: e.x, y: e.y, w: e.w, h: e.h, t: 0, dur: 1.7 };
       screenFlash = Math.max(screenFlash, 0.38);
+      buzz(60);
     } else {
       spawnCorpse(e);
     }
@@ -10733,24 +10894,43 @@
     ctx.fillText('↑ ↓ 选择 · ← → 调整 · Enter 确认 · Esc 返回', W / 2, 662);
   }
 
-  // 按键设置页（v0.42）：列出 9 个核心动作 + 恢复默认；选中后按 Enter / 点击进入捕获，再按任意非保留键完成改键。
+  // 按键设置页（v0.42 / v0.51）：顶部「键盘 / 手柄」页签；键盘 9 个核心动作、手柄 8 个动作 + 恢复默认；
+  // 选中后按 Enter / 点击进入捕获，再按任意非保留键（或手柄按钮）完成改键。
   function drawKeyPanel() {
     ctx.fillStyle = 'rgba(8,12,10,.9)';
     ctx.fillRect(0, 0, W, H);
     ctx.textAlign = 'center';
     ctx.fillStyle = '#e9e5d9';
     ctx.font = '700 32px "PingFang SC", sans-serif';
-    ctx.fillText('按键设置', W / 2, 92);
+    ctx.fillText('按键设置', W / 2, 82);
     ctx.fillStyle = '#9faa9f';
     ctx.font = '13px "PingFang SC", sans-serif';
-    ctx.fillText('方向键 / 右 Shift 始终作为备用键；菜单与调试键保留不可绑定', W / 2, 120);
+    ctx.fillText(keysTab === 'gamepad'
+      ? '按下想绑定的手柄按钮完成捕获；Start / Back / Home 保留给系统菜单'
+      : '方向键 / 右 Shift 始终作为备用键；菜单与调试键保留不可绑定', W / 2, 108);
 
-    const total = KEY_BIND_ITEMS.length + 1;
+    // 键盘 / 手柄页签
+    for (const tab of ['keyboard', 'gamepad']) {
+      const tr = keyTabRect(tab);
+      const on = keysTab === tab;
+      ctx.fillStyle = on ? 'rgba(87,208,195,.2)' : 'rgba(255,255,255,.04)';
+      rr(tr.x, tr.y, tr.w, tr.h, 7);
+      ctx.fill();
+      ctx.strokeStyle = on ? '#57d0c3' : 'rgba(159,170,159,.3)';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.fillStyle = on ? '#e9e5d9' : '#9faa9f';
+      ctx.font = '600 14px "PingFang SC", sans-serif';
+      ctx.fillText(tab === 'keyboard' ? '键盘' : '手柄', tr.x + tr.w / 2, tr.y + 20);
+    }
+
+    const items = keyBindItems();
+    const total = items.length + 1;
     for (let i = 0; i < total; i += 1) {
       const r = keyItemRect(i);
       const on = i === keysIndex;
-      const isReset = i === KEY_BIND_ITEMS.length;
-      const item = isReset ? { id: 'reset', label: '恢复默认键位' } : KEY_BIND_ITEMS[i];
+      const isReset = i === items.length;
+      const item = isReset ? { id: 'reset', label: keysTab === 'gamepad' ? '恢复默认手柄键位' : '恢复默认键位' } : items[i];
       if (on) {
         ctx.fillStyle = 'rgba(87,208,195,.12)';
         rr(r.x, r.y, r.w, r.h, 8);
@@ -10758,22 +10938,27 @@
       }
       ctx.textAlign = 'left';
       ctx.fillStyle = on ? '#a9eee3' : '#cfd8ce';
-      ctx.font = on ? '700 16px "PingFang SC", sans-serif' : '600 15px "PingFang SC", sans-serif';
-      ctx.fillText(item.label, r.x + 20, r.y + 24);
+      ctx.font = on ? '700 15px "PingFang SC", sans-serif' : '600 14px "PingFang SC", sans-serif';
+      ctx.fillText(item.label, r.x + 20, r.y + 22);
 
       ctx.textAlign = 'right';
       if (isReset) {
         ctx.fillStyle = on ? '#ffe0a8' : '#9faa9f';
-        ctx.font = '600 15px "PingFang SC", sans-serif';
-        ctx.fillText('全部重置', r.x + r.w - 20, r.y + 24);
-      } else if (keyCapture === item.id) {
+        ctx.font = '600 14px "PingFang SC", sans-serif';
+        ctx.fillText('全部重置', r.x + r.w - 20, r.y + 22);
+      } else if (keysTab === 'gamepad' && padCapture === item.id) {
         ctx.fillStyle = '#ffb066';
-        ctx.font = '700 15px "PingFang SC", sans-serif';
-        ctx.fillText('按下新按键…（Esc 取消）', r.x + r.w - 20, r.y + 24);
+        ctx.font = '700 14px "PingFang SC", sans-serif';
+        ctx.fillText('按下手柄按钮…（Esc 取消）', r.x + r.w - 20, r.y + 22);
+      } else if (keysTab === 'keyboard' && keyCapture === item.id) {
+        ctx.fillStyle = '#ffb066';
+        ctx.font = '700 14px "PingFang SC", sans-serif';
+        ctx.fillText('按下新按键…（Esc 取消）', r.x + r.w - 20, r.y + 22);
       } else {
         ctx.fillStyle = on ? '#ffe0a8' : '#9faa9f';
-        ctx.font = '600 16px "PingFang SC", sans-serif';
-        ctx.fillText(keyDisplay(keyFor(item.id)), r.x + r.w - 20, r.y + 24);
+        ctx.font = '600 15px "PingFang SC", sans-serif';
+        ctx.fillText(keysTab === 'gamepad'
+          ? padButtonName(padKeyFor(item.id)) : keyDisplay(keyFor(item.id)), r.x + r.w - 20, r.y + 22);
       }
     }
 
@@ -10784,7 +10969,7 @@
       ctx.fillText(keyNotice, W / 2, 606);
     }
     ctx.fillStyle = 'rgba(159,170,159,.65)';
-    ctx.fillText('↑ ↓ 选择 · Enter / 点击开始改键 · Esc 返回设置', W / 2, 656);
+    ctx.fillText('↑ ↓ 选择 · Enter / 点击开始改键 · Tab 切换键盘 / 手柄 · Esc 返回设置', W / 2, 650);
   }
 
   // ---------- 主循环 ----------
@@ -10934,8 +11119,11 @@
       return;
     }
     if (state === 'keys') {
-      if (keyCapture) { keyCapture = null; keyNotice = ''; return; }
-      const total = KEY_BIND_ITEMS.length + 1;
+      if (keyCapture || padCapture) { keyCapture = null; padCapture = null; keyNotice = ''; return; }
+      for (const tab of ['keyboard', 'gamepad']) {
+        if (pointInRect(p.x, p.y, keyTabRect(tab))) { switchKeysTab(tab); return; }
+      }
+      const total = keyBindItems().length + 1;
       for (let i = 0; i < total; i += 1) {
         if (pointInRect(p.x, p.y, keyItemRect(i))) {
           keysIndex = i;
@@ -11075,6 +11263,15 @@
         }
         return;
       }
+      if (padCapture) {
+        if (!e.repeat && e.code === 'Escape') {
+          padCapture = null;
+          keyNotice = '';
+          sfx('menuMove');
+        }
+        return;
+      }
+      if (e.code === 'Tab' && !e.repeat) { switchKeysTab(); return; }
       if (e.code === 'Escape' || e.code === 'Backspace') { closeKeySettings(); return; }
       if (e.code === 'ArrowUp' || e.code === 'KeyW') { moveKeyIndex(-1); return; }
       if (e.code === 'ArrowDown' || e.code === 'KeyS') { moveKeyIndex(1); return; }
@@ -11214,7 +11411,7 @@
     joy.dx = 0;
     padFireHeld = false;
     padMoveX = 0;
-    padPrev = { jump: false, roll: false, switch: false, stance: false, aim: false };
+    padPrev = { jump: false, roll: false, switch: false, stance: false, aim: false, support: false, interact: false };
     if (state === 'play') openPause();
   });
 
@@ -11239,13 +11436,21 @@
     get supportDuration() { return SUPPORT_DURATION; },
     sfx, toggleMute, resumeAudio,
     openPause, movePause, activatePause, openSettings, moveSettings, adjustSetting, activateSettings,
-    settingsValue, volumeGain, musicGain, shakeOffset, layoutTouch,
+    settingsValue, settingsItemRect, sfxGain, musicGain, shakeOffset, layoutTouch, buzz,
     openKeySettings, closeKeySettings, moveKeyIndex, activateKeyItem, assignKey, resetKeysToDefault,
     keyFor, isActionKey, keyDisplay, keyItemRect,
-    get keyBindItems() { return KEY_BIND_ITEMS; },
+    assignPadKey, padKeyFor, padButtonName, switchKeysTab, keyTabRect,
+    get keyBindItems() { return keyBindItems(); },
+    get padBindItems() { return PAD_BIND_ITEMS; },
+    get keysTab() { return keysTab; },
+    get padKeys() { return settings.padKeys; },
+    get pads() { return padSnapshot; },
+    get defaultPadKeys() { return DEFAULT_PAD_KEYS; },
+    get padReservedButtons() { return PAD_RESERVED_BUTTONS; },
     get defaultKeys() { return DEFAULT_KEYS; },
     get keysIndex() { return keysIndex; },
     get keyCapture() { return keyCapture; },
+    get padCapture() { return padCapture; },
     get keyNotice() { return keyNotice; },
     get reservedKeys() { return RESERVED_KEYS; },
     saveGame, loadSave, saveSummary, hasSaveRecord, cycleDifficulty, isHardcore,

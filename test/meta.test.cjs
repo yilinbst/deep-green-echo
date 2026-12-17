@@ -15,7 +15,8 @@ test('v2 旧档能读入，并补上 v3 的成绩 / 成就 / 续关字段', () =
     stats: { wins: 2, bestTime: 90, downs: 4 },
   };
   const api = loadGame({ storageSeed: { [KEY]: JSON.stringify(v2) } });
-  assert.equal(api.settings.volume, 2);
+  assert.equal(api.settings.sfxVolume, 2, 'v2 单音量旧档迁移为音效音量');
+  assert.equal(api.settings.musicVolume, 2, '缺失的音乐音量沿用旧值');
   assert.equal(api.save.stats.wins, 2);
   assert.equal(api.save.progress.byLevel['level-1'], 900);
   assert.equal(Object.keys(api.records).length, 0, '旧档没有成绩表时应为空');
@@ -70,7 +71,7 @@ test('不断点通关会解锁成就并写入每关最佳成绩', () => {
   assert.equal(rec.bestDeaths, 0);
 
   const raw = JSON.parse(api.storage.getItem(KEY));
-  assert.equal(raw.version, 4);
+  assert.equal(raw.version, 5);
   assert.deepEqual(raw.logs, []);
   assert.equal(raw.achievements.firstBlood, true);
   assert.ok(raw.records['level-1'].bestTime > 0);
