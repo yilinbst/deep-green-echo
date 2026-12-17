@@ -1,4 +1,7 @@
-/* 深绿回声 · 灰盒原型 v0.34
+/* 深绿回声 · 灰盒原型 v0.35
+ * v0.35：美术收尾——主角补蹲 / 卧两张射击帧（共 13 张动作帧）；八种敌人各补一张攻击 / 蓄力动作帧
+ *        （预警瞄准或近战贴脸时替换立绘，按像素扫描标定缩放）；新增 4 张无线电头像接入开场简报，
+ *        3 张关键剧情插画用于标题主视觉与终幕背景交叉淡入；缺图仍自动回退程序化画法。
  * v0.34：奖励内容扩充——改件池新增「双枪节奏 / 弱点过载 / 补给亲和」三个家族（6 家族共 18 张），
  *        候选按家族轮换不再总是同一批；遗物扩到 4 件（回声弹仓 / 未寄出的信 / 空白身份牌），
  *        单槽可替换并撤销旧遗物代价；第五关补预设改件容器，俯视关补给也能正常拾取。
@@ -1273,26 +1276,38 @@
   const STORY = [
     {
       title: '第一关 · 苔原回收站',
+      speaker: '搜救员 · 行动记录',
+      portrait: 'hero',
       lines: ['白塔三年前封锁了这片禁区。', '救援队的最后一次信号出现在回收站。', '先找到回声接收机，再往里走。'],
     },
     {
       title: '第二关 · 积水运输线',
+      speaker: '白塔联络员',
+      portrait: 'operator',
       lines: ['运输线的中继站还在发射求救信号。', '记录显示白塔在事故后继续运送培养舱。', '把频率调到中继站，听听那边剩下什么。'],
     },
     {
       title: '第三关 · 无声研究所',
+      speaker: '白塔联络员',
+      portrait: 'operator',
       lines: ['研究所的样本编号和你队伍的一致。', '有人在用救援队的生物样本培养实验体。', '收容舱里那个多臂的东西，胸牌还在。'],
     },
     {
       title: '第四关 · 白塔中枢',
+      speaker: '白塔代表',
+      portrait: 'company',
       lines: ['中枢确认信号是诱饵。', '白塔要的不是幸存者，是能控制生态网络的接口。', '门神守着控制室，把它拆掉。'],
     },
     {
       title: '第五关 · 下沉穹顶',
+      speaker: '旧领队记录',
+      portrait: 'captain',
       lines: ['穹顶下面是孵化场。', '你听见领队的声音在读三年前的通讯记录。', '那不是他，那是网络在复制记忆。'],
     },
     {
       title: '第六关 · 最后的救援',
+      speaker: '旧领队记录',
+      portrait: 'captain',
       lines: ['信号塔在发射领队的通讯口吻，一遍又一遍。', '「先救人，再完成任务。」', '去塔顶关掉循环。'],
     },
   ];
@@ -4428,6 +4443,54 @@
     });
   }
 
+  // ---------- 剧情插画 / 无线电头像（v0.35） ----------
+  // 三张关键剧情插画：标题主视觉 / 终幕真相 / 终幕告别；四张无线电头像。
+  const STORY_ART = {
+    entry: 'assets/story-entry.jpg',
+    truth: 'assets/story-truth.jpg',
+    farewell: 'assets/story-farewell.jpg',
+  };
+  const storyArt = {};
+  const PORTRAIT_SPRITES = {
+    hero: 'assets/portrait-hero.jpg',
+    operator: 'assets/portrait-operator.jpg',
+    captain: 'assets/portrait-captain.jpg',
+    company: 'assets/portrait-company.jpg',
+  };
+  const portraitArt = {};
+
+  function loadStoryArt() {
+    if (typeof Image !== 'function' || typeof document === 'undefined') return;
+    Object.keys(STORY_ART).forEach(key => {
+      const img = new Image();
+      img.onload = () => { storyArt[key] = img; };
+      img.src = STORY_ART[key];
+    });
+    Object.keys(PORTRAIT_SPRITES).forEach(key => {
+      const img = new Image();
+      img.onload = () => { portraitArt[key] = img; };
+      img.src = PORTRAIT_SPRITES[key];
+    });
+  }
+
+  // 等比裁切铺满（cover），用于整屏插画背景
+  function drawCoverImage(img, dx, dy, dw, dh) {
+    const ia = img.width / img.height;
+    const da = dw / dh;
+    let sw = img.width;
+    let sh = img.height;
+    let sx = 0;
+    let sy = 0;
+    if (ia > da) {
+      sw = img.height * da;
+      sx = (img.width - sw) / 2;
+    } else {
+      sh = img.width / da;
+      sy = (img.height - sh) / 2;
+    }
+    ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
+  }
+
   function artPresent() {
     return !!sceneArt[currentLevel().id];
   }
@@ -6547,8 +6610,31 @@
     shieldTrooper: 'assets/enemy-shield.jpg',
     sniperDrone: 'assets/enemy-sniper.jpg',
   };
+  // 攻击 / 蓄力动作帧（v0.35）：每种敌人多一张开火 / 扑击位图，预警或贴脸时替换立绘。
+  const ENEMY_ATTACK_SPRITES = {
+    walker: 'assets/enemy-walker-attack.jpg',
+    spitter: 'assets/enemy-spitter-attack.jpg',
+    turret: 'assets/enemy-turret-attack.jpg',
+    drone: 'assets/enemy-drone-attack.jpg',
+    researcher: 'assets/enemy-researcher-attack.jpg',
+    linkCell: 'assets/enemy-cell-attack.jpg',
+    shieldTrooper: 'assets/enemy-shield-attack.jpg',
+    sniperDrone: 'assets/enemy-sniper-attack.jpg',
+  };
+  // k：攻击帧相对待机立绘的缩放系数（像素扫描两图包围盒高度比，保证换帧时体型一致）
+  const ENEMY_ATTACK_CFG = {
+    walker: { k: 0.98 },
+    spitter: { k: 0.985 },
+    turret: { k: 0.794 },
+    drone: { k: 0.938 },
+    researcher: { k: 1.086 },
+    linkCell: { k: 1.787 },
+    shieldTrooper: { k: 0.698 },
+    sniperDrone: { k: 0.953 },
+  };
   const enemyArt = {};
   const enemyHitArt = {};
+  const enemyAttackArt = {};
 
   function loadEnemyArt() {
     if (typeof Image !== 'function' || typeof document === 'undefined') return;
@@ -6563,27 +6649,52 @@
       };
       img.src = ENEMY_SPRITES[type];
     });
+    Object.keys(ENEMY_ATTACK_SPRITES).forEach(type => {
+      const img = new Image();
+      img.onload = () => {
+        const keyed = keyOutImage(img);
+        if (keyed) enemyAttackArt[type] = keyed;
+      };
+      img.src = ENEMY_ATTACK_SPRITES[type];
+    });
+  }
+
+  // 何时换攻击帧：远程敌人预警瞄准时；近战敌人贴到玩家身前时。
+  function enemyAttackPose(e) {
+    if (e.tele > 0) return true;
+    if (e.type === 'walker' || e.type === 'linkCell' || e.type === 'shieldTrooper') {
+      const dx = Math.abs(player.x - (e.x + e.w / 2));
+      const dy = Math.abs((player.y - player.h * 0.5) - (e.y - e.h * 0.5));
+      return dx < 104 && dy < 86;
+    }
+    return false;
   }
 
   function drawEnemyBitmap(e) {
     const base = enemyArt[e.type];
     if (!base) return false;
+    const useAttack = !!enemyAttackArt[e.type] && enemyAttackPose(e);
     const hitK = e.flash > 0 ? clamp(e.flash / 0.12, 0, 1) : 0;
-    const img = hitK > 0 && enemyHitArt[e.type] ? enemyHitArt[e.type] : base;
+    // 攻击帧没有单独的高亮受击帧，受击时直接用提亮代替换图，避免动作被打断
+    const img = useAttack ? enemyAttackArt[e.type]
+      : (hitK > 0 && enemyHitArt[e.type] ? enemyHitArt[e.type] : base);
     const floating = e.type === 'drone' || e.type === 'sniperDrone';
-    const h = e.h * (floating ? 1.5 : 1.3);
+    const k = useAttack && ENEMY_ATTACK_CFG[e.type] ? ENEMY_ATTACK_CFG[e.type].k : 1;
+    const h = e.h * (floating ? 1.5 : 1.3) * k;
     const w = h * (img.width / img.height);
-    const bob = Math.sin(elapsed * 3.2 + e.x * 0.03) * (floating ? 4 : 1.4);
-    // 动作帧：受击后缩 + 压扁；开火预警时后仰蓄力并轻微鼓动
+    const bob = Math.sin(elapsed * 3.2 + e.x * 0.03) * (useAttack ? 0.6 : (floating ? 4 : 1.4));
+    // 动作帧：受击后缩 + 压扁；待机时开火预警后仰蓄力并轻微鼓动（换攻击帧后不再叠加）
     const wind = e.tele > 0 ? Math.sin(elapsed * 26) * 0.035 : 0;
     ctx.save();
     // 立绘比程序化剪影暗一档，轻微提亮以贴合白昼场景（不支持 filter 的浏览器自动忽略）
-    try { ctx.filter = hitK > 0 ? 'brightness(1.1)' : 'brightness(1.26)'; } catch (err2) { /* 忽略 */ }
+    try {
+      ctx.filter = hitK > 0 ? (useAttack ? 'brightness(1.9)' : 'brightness(1.1)') : 'brightness(1.26)';
+    } catch (err2) { /* 忽略 */ }
     ctx.translate(e.x + e.w / 2 - (e.facing || 1) * hitK * 4, e.y + e.h);
     if ((e.facing || 1) < 0) ctx.scale(-1, 1);
     if (hitK > 0) {
       ctx.scale(1 + 0.06 * hitK, 1 - 0.07 * hitK);
-    } else if (e.tele > 0) {
+    } else if (e.tele > 0 && !useAttack) {
       ctx.rotate(-0.04 - wind);
       ctx.scale(1 - 0.02 - wind * 0.4, 1 + 0.03 + wind * 0.5);
     }
@@ -7638,6 +7749,9 @@
     fireStand: { src: 'assets/hero-fire-stand.jpg', h: 1.06, ax: 0.45, mz: [0.985, 0.135] },
     fireRun: { src: 'assets/hero-fire-run.jpg', h: 1.02, ax: 0.45, mz: [0.885, 0.135], flash: true },
     fireJump: { src: 'assets/hero-fire-jump.jpg', h: 0.95, ax: 0.16, mz: [0.88, 0.165], flash: true },
+    // v0.35：蹲 / 卧也补上独立射击帧（此前沿用蹲 / 卧帧叠程序化圆点）
+    fireCrouch: { src: 'assets/hero-fire-crouch.jpg', h: 1.04, ax: 0.47, mz: [0.905, 0.26] },
+    fireProne: { src: 'assets/hero-fire-prone.jpg', mode: 'w', w: 3.1, ax: 0.5, mz: [0.985, 0.425], flash: true },
   };
   const heroArt = { ready: false, keyed: null, frames: {}, hits: {} };
   let heroArtOn = true;
@@ -7742,16 +7856,19 @@
     });
   }
 
-  // 按玩家状态挑动作帧：受击 > 翻滚 > 卧倒 > 下蹲 > 射击（站/跑/跳）> 腾空 > 跑动两帧循环 > 站立
+  // 按玩家状态挑动作帧：受击 > 翻滚 > 射击（卧/蹲/腾空/跑/站）> 卧倒 > 下蹲 > 腾空 > 跑动两帧循环 > 站立
+  // 开火时如果正在蹲 / 卧，优先用蹲射 / 卧射帧，保持瞄准姿态的连贯。
   function heroFrameName(p) {
     if (p.hurtT > 0) return 'hurt';
     if (p.rollTime > 0) return 'roll';
-    if (p.stance === 'prone') return 'prone';
-    if (p.stance === 'crouch') return 'crouch';
     if (p.firePose > 0) {
+      if (p.stance === 'prone') return 'fireProne';
+      if (p.stance === 'crouch') return 'fireCrouch';
       if (!p.onGround) return 'fireJump';
       return Math.abs(p.vx) > 24 ? 'fireRun' : 'fireStand';
     }
+    if (p.stance === 'prone') return 'prone';
+    if (p.stance === 'crouch') return 'crouch';
     if (!p.onGround) return 'jump';
     if (Math.abs(p.vx) > 24) {
       const step = Math.floor(elapsed * (7 + Math.abs(p.vx) / 55)) % 2;
@@ -7813,10 +7930,12 @@
       ctx.translate(p.x, p.y);
       ctx.scale(p.facing, 1);
       ctx.drawImage(img, -ax, -h, w, h);
-      if (p.muzzle > 0) {
+      if (p.muzzle > 0 && !cfg.flash) {
+        const mx = cfg.mz ? -ax + w * cfg.mz[0] : ax + w * 0.46;
+        const my = cfg.mz ? -h + h * cfg.mz[1] : -h * 0.55;
         ctx.fillStyle = '#fff0b8';
         ctx.beginPath();
-        ctx.arc(ax + w * 0.46, -h * 0.55, 6, 0, Math.PI * 2);
+        ctx.arc(mx, my, 6, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
@@ -8470,23 +8589,50 @@
     const boxY = H - 232;
     const boxW = 560;
     const boxH = 176;
-    ctx.fillStyle = 'rgba(8,16,13,.82)';
+    ctx.fillStyle = 'rgba(8,16,13,.86)';
     rr(boxX, boxY, boxW, boxH, 10);
     ctx.fill();
     ctx.strokeStyle = 'rgba(87,208,195,.45)';
     ctx.lineWidth = 1.5;
     ctx.stroke();
+    // 说话人头像：有加载到的头像就画图，缺图 / 无 DOM 时退回程序化剪影
+    const ax = boxX + 18;
+    const ay = boxY + 54;
+    const as = 96;
+    ctx.save();
+    rr(ax, ay, as, as, 8);
+    ctx.clip();
+    ctx.fillStyle = '#14241f';
+    ctx.fillRect(ax, ay, as, as);
+    const portrait = portraitArt[s.portrait];
+    if (portrait) {
+      drawCoverImage(portrait, ax, ay, as, as);
+    } else {
+      ctx.fillStyle = 'rgba(87,208,195,.5)';
+      ctx.beginPath();
+      ctx.arc(ax + as / 2, ay + as * 0.42, as * 0.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(ax + as / 2, ay + as * 1.02, as * 0.42, Math.PI, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+    ctx.strokeStyle = 'rgba(87,208,195,.55)';
+    ctx.lineWidth = 1.5;
+    rr(ax, ay, as, as, 8);
+    ctx.stroke();
     ctx.textAlign = 'left';
     ctx.fillStyle = '#57d0c3';
     ctx.font = '600 12px "PingFang SC", sans-serif';
-    ctx.fillText('无线电 · 简报', boxX + 22, boxY + 26);
+    ctx.fillText('无线电 · ' + (s.speaker || '简报'), boxX + 22, boxY + 26);
+    const tx = boxX + 132;
     ctx.fillStyle = '#e9e5d9';
     ctx.font = '700 18px "PingFang SC", sans-serif';
-    ctx.fillText(s.title, boxX + 22, boxY + 54);
+    ctx.fillText(s.title, tx, boxY + 52);
     ctx.fillStyle = '#cfd8ce';
     ctx.font = '14px "PingFang SC", sans-serif';
     s.lines.forEach((line, i) => {
-      ctx.fillText(line, boxX + 22, boxY + 86 + i * 24);
+      ctx.fillText(line, tx, boxY + 86 + i * 24);
     });
     ctx.restore();
   }
@@ -8494,16 +8640,20 @@
   // 标题页背景：呼吸光斑、扫描线与上飘的信号尘，让静态排版看起来是“活的”。
   function drawTitleBackdrop() {
     const th = currentTheme();
-    const art = sceneArt['level-1'];
-    if (art) {
+    const keyArt = storyArt.entry;
+    const art = keyArt || sceneArt['level-1'];
+    if (keyArt) {
+      // 标题主视觉：进入禁区的剧情插画，缺图时退回第一关位图背景
+      drawCoverImage(keyArt, 0, 0, W, H);
+    } else if (art) {
       const dh = H * 1.08;
       const dw = dh * (art.width / art.height);
       ctx.drawImage(art, (W - dw) * 0.5, -H * 0.04, dw, dh);
     }
     const g = ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, art ? 'rgba(6,14,11,.55)' : 'rgba(6,14,11,.92)');
-    g.addColorStop(0.6, art ? 'rgba(8,16,13,.7)' : 'rgba(8,16,13,.86)');
-    g.addColorStop(1, art ? 'rgba(4,9,7,.88)' : 'rgba(4,9,7,.96)');
+    g.addColorStop(0, art ? (keyArt ? 'rgba(6,14,11,.66)' : 'rgba(6,14,11,.55)') : 'rgba(6,14,11,.92)');
+    g.addColorStop(0.6, art ? (keyArt ? 'rgba(8,16,13,.62)' : 'rgba(8,16,13,.7)') : 'rgba(8,16,13,.86)');
+    g.addColorStop(1, art ? (keyArt ? 'rgba(4,9,7,.88)' : 'rgba(4,9,7,.88)') : 'rgba(4,9,7,.96)');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
 
@@ -8571,7 +8721,7 @@
       ctx.fillRect(W / 2 - lineW / 2, 208, lineW, 2);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.34', W / 2, 238);
+      ctx.fillText('灰盒可玩原型 v0.35', W / 2, 238);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('三年前，一支救援队在禁区失联；白塔封锁了整片区域。', W / 2, 288);
@@ -8694,8 +8844,38 @@
 
     if (state === 'ending') {
       const fade = clamp(endingT / 0.8, 0, 1);
-      ctx.fillStyle = 'rgba(6,12,10,' + (0.92 * fade).toFixed(3) + ')';
-      ctx.fillRect(0, 0, W, H);
+      const truthArt = storyArt.truth;
+      const farewellArt = storyArt.farewell;
+      if (truthArt || farewellArt) {
+        // 终幕插画：先用「发现领队真相」，2.6 秒后淡入「最终告别」
+        ctx.save();
+        ctx.globalAlpha = fade;
+        if (truthArt) drawCoverImage(truthArt, 0, 0, W, H);
+        const t2 = clamp((endingT - 2.6) / 1.6, 0, 1);
+        if (farewellArt && t2 > 0) {
+          ctx.globalAlpha = fade * t2;
+          drawCoverImage(farewellArt, 0, 0, W, H);
+        }
+        ctx.restore();
+        // 压暗保证终幕文字可读；缺图时退回原来的纯色底
+        const veil = ctx.createLinearGradient(0, 0, 0, H);
+        veil.addColorStop(0, 'rgba(6,12,10,.64)');
+        veil.addColorStop(0.42, 'rgba(6,12,10,.44)');
+        veil.addColorStop(1, 'rgba(6,12,10,.86)');
+        ctx.fillStyle = veil;
+        ctx.fillRect(0, 0, W, H);
+        // 文字区再压一条柔和暗带，让白色正文与底部提示在亮插画上也清楚
+        const band = ctx.createLinearGradient(0, 110, 0, 630);
+        band.addColorStop(0, 'rgba(4,10,8,0)');
+        band.addColorStop(0.14, 'rgba(4,10,8,.5)');
+        band.addColorStop(0.84, 'rgba(4,10,8,.5)');
+        band.addColorStop(1, 'rgba(4,10,8,0)');
+        ctx.fillStyle = band;
+        ctx.fillRect(0, 110, W, 520);
+      } else {
+        ctx.fillStyle = 'rgba(6,12,10,' + (0.92 * fade).toFixed(3) + ')';
+        ctx.fillRect(0, 0, W, H);
+      }
 
       // 终幕背景：向外扩散的信号环 + 上飘微尘，表示“信号正在散掉”
       ctx.save();
@@ -8723,6 +8903,11 @@
       }
       ctx.restore();
 
+      ctx.save();
+      if (truthArt || farewellArt) {
+        ctx.shadowColor = 'rgba(0,0,0,.8)';
+        ctx.shadowBlur = 10;
+      }
       ctx.textAlign = 'center';
       ctx.globalAlpha = clamp((endingT - 0.15) / 0.7, 0, 1);
       ctx.fillStyle = '#a9eee3';
@@ -8754,6 +8939,7 @@
       ctx.font = '600 17px "PingFang SC", sans-serif';
       ctx.fillText('点击屏幕 / 按 Enter 回到标题', W / 2, 560);
       ctx.globalAlpha = 1;
+      ctx.restore();
       return;
     }
 
@@ -9285,6 +9471,7 @@
     drawWorld, drawHUD, drawOverlay, drawPlayer,
     heroFrameName, bossPose, bossHitK, bossActionKey,
     get state() { return state; },
+    set state(v) { if (['title', 'play', 'ending', 'dead', 'win'].includes(v)) state = v; },
     get player() { return player; },
     get boss() { return boss; },
     get enemies() { return enemies; },
@@ -9371,6 +9558,11 @@
     get sceneArt() { return sceneArt; },
     get enemyArt() { return enemyArt; },
     get enemyHitArt() { return enemyHitArt; },
+    get enemyAttackArt() { return enemyAttackArt; },
+    get enemyAttackCfg() { return ENEMY_ATTACK_CFG; },
+    enemyAttackPose,
+    get storyArt() { return storyArt; },
+    get portraitArt() { return portraitArt; },
     get bossArt() { return bossArt; },
     get bossHitArt() { return bossHitArt; },
     get heroHits() { return heroArt.hits; },
@@ -9386,6 +9578,7 @@
   applyVolume();
   loadHeroArt();
   loadSceneArt();
+  loadStoryArt();
   loadEnemyArt();
   loadBossArt();
   resetGame();

@@ -103,7 +103,7 @@ test('无 DOM 时六个 Boss 的动作帧与受击帧绘制不报错', () => {
   }
 });
 
-test('射击帧按站 / 跑 / 跳切换，优先级低于受击、翻滚与蹲卧', () => {
+test('射击帧按站 / 跑 / 跳 / 蹲 / 卧切换，优先级低于受击与翻滚', () => {
   const api = loadGame();
   api.resetGame();
   const p = api.player;
@@ -118,8 +118,16 @@ test('射击帧按站 / 跑 / 跳切换，优先级低于受击、翻滚与蹲�
   assert.equal(api.heroFrameName(p), 'fireJump');
   p.onGround = true;
   p.stance = 'crouch';
-  assert.equal(api.heroFrameName(p), 'crouch', '蹲伏已有瞄准姿态，不切射击帧');
+  assert.equal(api.heroFrameName(p), 'fireCrouch', '开火时蹲姿切独立蹲射帧');
+  p.firePose = 0;
+  assert.equal(api.heroFrameName(p), 'crouch', '不开火时回到蹲姿帧');
+  p.firePose = 0.1;
+  p.stance = 'prone';
+  assert.equal(api.heroFrameName(p), 'fireProne', '开火时卧姿切独立卧射帧');
+  p.firePose = 0;
+  assert.equal(api.heroFrameName(p), 'prone', '不开火时回到卧姿帧');
   p.stance = 'stand';
+  p.firePose = 0.1;
   p.rollTime = 0.2;
   assert.equal(api.heroFrameName(p), 'roll');
   p.hurtT = 0.1;
