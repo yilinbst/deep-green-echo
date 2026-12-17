@@ -1,4 +1,7 @@
-/* 深绿回声 · 灰盒原型 v0.46
+/* 深绿回声 · 灰盒原型 v0.47
+ * v0.47：Boss 专属招式姿态差异——六台 Boss 共 25 种招式在共用的蓄力 / 出招帧上叠加各自的倾角 / 位移 / 缩放
+ *        （低扫下沉后仰、高扫上挑、砸地压缩、横扫侧倾、冲刺前探、脉冲偏转等），让同一台 Boss 的不同招式
+ *        在动作帧上也能区分；蓄力 / 出招 / 受击帧、预警带与判定完全不变。
  * v0.46：Boss 待机 / 硬直整帧铺开——回声领队新增两张整幅 WebP 位图（待机站立 / 硬直单膝跪地、面罩裂痕、胸口核心冒烟），
  *        像素扫描标定高度 / 锚点 / 胸口核心 / 面罩补光 / 阴影；待机与硬直改画整帧，蓄力与出招仍走动作帧；
  *        硬直核心下移到 -160（仍在 ±40 核心判定带内）避免跪姿被拉得比站姿更高；多臂（断臂）/ 门神（护盾开合）/
@@ -6842,7 +6845,10 @@
       ctx.save();
       ctx.translate(e.x + shakeX, e.y + 2);
       if (open > 0) ctx.scale(-1, 1);
+      ctx.save();
+      applyBossMove(ctx, bossMovePose(e));
       ctx.drawImage(act.img, -w * cfg.ax, -h, w, h);
+      ctx.restore();
       ctx.restore();
       // 暴露侧核心：位置随画面镜像同步，0 血线提示仍由外层绘制
       const cx = e.x + open * cfg.coreSide + shakeX;
@@ -6973,7 +6979,14 @@
     } else if (p3 && e.flash <= 0) {
       try { ctx.filter = 'saturate(.72) brightness(1.04)'; } catch (err15) { /* 忽略 */ }
     }
-    ctx.drawImage(img, drawX, -bh, bw, bh);
+    if (act) {
+      ctx.save();
+      applyBossMove(ctx, bossMovePose(e));
+      ctx.drawImage(img, drawX, -bh, bw, bh);
+      ctx.restore();
+    } else {
+      ctx.drawImage(img, drawX, -bh, bw, bh);
+    }
     // 面罩与天线补光：图里是静态发光体，位置按图里面罩的比例标定（硬直时降到弱光）
     if (act) glowBall(cfg.visor[0], cfg.visor[1], 6, p3 ? '#ff9a6a' : '#a9eee3', 0.32);
     else if (whole) glowBall(whole.cfg.visor[0], whole.cfg.visor[1], 6, p3 ? '#ff9a6a' : '#a9eee3', e.stagger > 0 ? 0.16 : 0.32);
@@ -7033,9 +7046,11 @@
         const h = cfg.s;
         const w = h * (act.img.width / act.img.height);
         const sc = pose === 'windup' ? 1 + Math.sin(elapsed * 22) * 0.015 : 1 + Math.sin(elapsed * 30) * 0.02;
+        const mv = bossMovePose(e);
         ctx.save();
-        ctx.rotate(elapsed * spinSpeed * 0.35);
-        ctx.scale(sc, sc);
+        ctx.translate(mv && mv.dx ? mv.dx : 0, mv && mv.dy ? mv.dy : 0);
+        ctx.rotate(elapsed * spinSpeed * 0.35 + (mv && mv.rot ? mv.rot : 0));
+        ctx.scale(sc * (mv && mv.sx ? mv.sx : 1), sc * (mv && mv.sy ? mv.sy : 1));
         ctx.drawImage(act.img, -cfg.hole[0] * w, -cfg.hole[1] * h, w, h);
         ctx.restore();
       } else {
@@ -7689,7 +7704,10 @@
       ctx.translate(e.x + jitter, e.y + 2);
       if (dir > 0) ctx.scale(-1, 1);
       const dx = -86 - cfg.socket[0] * w;
+      ctx.save();
+      applyBossMove(ctx, bossMovePose(e));
       ctx.drawImage(act.img, dx, -h, w, h);
+      ctx.restore();
       // 舱顶警示灯：图里是静态灯罩，这里补一层会呼吸的光
       glowBall(cfg.lamp[0], cfg.lamp[1], 7, e.phase === 2 ? '#ff7a5c' : '#ffb15c', 0.42);
       ctx.restore();
@@ -7779,7 +7797,10 @@
     ctx.save();
     groundShadow(e.x, e.y + 4, cfg.shadow, 0.34);
     ctx.translate(e.x + (hitK > 0 ? Math.sin(elapsed * 80) * 4 * hitK : 0), e.y + 2);
+    ctx.save();
+    applyBossMove(ctx, bossMovePose(e));
     ctx.drawImage(img, -w * cfg.ax, -h, w, h);
+    ctx.restore();
     ctx.restore();
   }
 
@@ -7983,6 +8004,61 @@
     return { key, img };
   }
 
+  // v0.47：Boss 专属招式姿态差异——同一台 Boss 的蓄力 / 出招帧按具体招式叠加不同的倾角 / 位移 / 缩放，
+  // 让低扫与高扫、砸地与横扫、冲刺与齐射等招式在共用的动作帧上也能一眼区分；判定与预警完全不变。
+  const BOSS_MOVE_POSE = {
+    resonator: {
+      low: { windup: { dy: 4, sy: 0.97, rot: -0.02 }, strike: { dy: 6, sy: 0.94, rot: 0.03 } },
+      high: { windup: { dy: -4, sy: 1.03, rot: 0.02 }, strike: { dy: -6, sy: 1.04, rot: -0.03 } },
+      sweep: { windup: { dx: -4, rot: -0.04 }, strike: { dx: -6, sx: 1.04, rot: -0.06 } },
+      quakeRain: { windup: { dy: -5, sy: 1.04 }, strike: { dy: 6, sy: 0.95 } },
+      pod: { windup: { dx: 5, sx: 0.96 }, strike: { dx: 7, sx: 0.92 } },
+      stomp: { windup: { dy: -5, sx: 0.97, sy: 1.06 }, strike: { dy: 7, sx: 1.05, sy: 0.92 } },
+      volley: { windup: { dx: 3, sy: 1.02 }, strike: { dx: -3, sx: 1.03 } },
+    },
+    ironchew: {
+      drill: { windup: { dx: -4, dy: 3, sx: 1.03, sy: 0.97 }, strike: { dx: 6, rot: 0.02 } },
+      rockfall: { windup: { dy: -5, sx: 0.97, sy: 1.04 }, strike: { dy: 5, sx: 1.04, sy: 0.95 } },
+    },
+    multiarm: {
+      slam: { windup: { dy: -6, sx: 0.96, sy: 1.06 }, strike: { dy: 7, sy: 0.92 } },
+      sweepLow: { windup: { dy: 4, rot: -0.03 }, strike: { dy: 7, sx: 1.04, rot: -0.05 } },
+      sweepHigh: { windup: { dy: -4, rot: 0.03 }, strike: { dy: -6, sx: 1.04, rot: 0.05 } },
+    },
+    gatekeeper: {
+      scan: { windup: { sx: 0.95, sy: 1.04 }, strike: { sx: 1.06, sy: 0.96 } },
+      volley: { windup: { dx: 4, rot: 0.03 }, strike: { dx: 3, dy: -3, rot: 0.05 } },
+      charge: { windup: { dy: 5, sx: 1.05, sy: 0.93 }, strike: { dx: 7, sx: 1.04 } },
+    },
+    hatchery: {
+      summon: { windup: { sx: 0.94, sy: 1.05 }, strike: { sx: 1.08, sy: 0.94 } },
+      pulse: { windup: { rot: -0.3 }, strike: { rot: 0.3, sx: 0.95, sy: 1.05 } },
+      spray: { windup: { sx: 1.05, sy: 0.96, rot: 0.14 }, strike: { sx: 0.93, sy: 1.07, rot: -0.14 } },
+    },
+    echoLeader: {
+      dash: { windup: { dx: -7, dy: 4, rot: -0.04 }, strike: { dx: 8, dy: 2, sx: 1.04, rot: 0.03 } },
+      volley: { windup: { dy: -3, sx: 0.96, sy: 1.03 }, strike: { dy: -2, sx: 1.03, sy: 0.97 } },
+      sweep: { windup: { dx: -4, rot: -0.04 }, strike: { dx: 6, sx: 1.05, rot: 0.05 } },
+      spike: { windup: { dy: 5, sx: 1.05, sy: 0.93 }, strike: { dy: -4, sx: 0.96, sy: 1.05 } },
+    },
+  };
+
+  function bossMovePose(e, pose) {
+    if (!e) return null;
+    const table = BOSS_MOVE_POSE[e.bossKind];
+    if (!table) return null;
+    const set = table[e.attack];
+    if (!set) return null;
+    return set[pose || bossPose(e)] || null;
+  }
+
+  function applyBossMove(ctx, mv) {
+    if (!mv) return;
+    if (mv.dx || mv.dy) ctx.translate(mv.dx || 0, mv.dy || 0);
+    if (mv.rot) ctx.rotate(mv.rot);
+    if (mv.sx || mv.sy) ctx.scale(mv.sx || 1, mv.sy || 1);
+  }
+
   // 回响救援机底座：保留接地关系，装甲躯干坐进底座里
   function drawResonatorBase() {
     ctx.fillStyle = vgrad(-46, 0, '#6f7b72', '#333f38');
@@ -8041,7 +8117,10 @@
       const w = h * (act.img.width / act.img.height);
       // 蓄力帧画面自带底座；出招帧画面只有悬浮机体，补画程序化底座承托
       if (!cfg.base) drawResonatorBase();
+      ctx.save();
+      applyBossMove(ctx, bossMovePose(e));
       ctx.drawImage(act.img, -w * cfg.ax, -h, w, h);
+      ctx.restore();
       coreY = cfg.cy;
       lampPos = cfg.lamp;
     } else {
@@ -10080,7 +10159,7 @@
       ctx.fillRect(W / 2 - lineW / 2, 208, lineW, 2);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.46', W / 2, 238);
+      ctx.fillText('灰盒可玩原型 v0.47', W / 2, 238);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('三年前，一支救援队在禁区失联；白塔封锁了整片区域。', W / 2, 288);
@@ -10986,7 +11065,8 @@
     get bossArtKeys() { return Object.keys(BOSS_ART); },
     get bossPoseCfg() { return BOSS_POSE_CFG; },
     get bossArtByKind() { return BOSS_ART_BY_KIND; },
-    bossPose, bossHitK, bossActionKey,
+    bossPose, bossHitK, bossActionKey, bossMovePose, applyBossMove,
+    get bossMovePoseTable() { return BOSS_MOVE_POSE; },
     get state() { return state; },
     set state(v) { if (['title', 'play', 'ending', 'dead', 'win', 'archive'].includes(v)) state = v; },
     get player() { return player; },
