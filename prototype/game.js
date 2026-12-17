@@ -1,5 +1,8 @@
-/* 深绿回声 · 灰盒原型 v0.37
- * v0.37：玩法收口——普通敌人概率掉弹药 / 急救喷雾 / 新补给「护盾涂层」（抵挡一次伤害），连续 6 杀未掉必出保底；
+/* 深绿回声 · 灰盒原型 v0.38
+ * v0.38：美术统一——俯视关敌人接入位图立绘 / 受击帧 / 攻击帧（缺图回退矢量圆点）；新增程序化武器 / 改件家族 /
+ *        遗物图标（HUD 武器与遗物行、改件卡面徽章、遗物二选一芯片），不额外引入素材；四把武器的枪口闪光
+ *        按武器改成不同形状与配色（步枪短刺 / 霰弹扇瓣 / 磁轨光束 / 榴弹烟团）。
+ * v0.37：玩法收口——普通敌人概率掉弹药 / 急救喷雾 / 新补给「护盾涂层」（抵挡一次伤害），连续 6 杀未掉必出保底；——普通敌人概率掉弹药 / 急救喷雾 / 新补给「护盾涂层」（抵挡一次伤害），连续 6 杀未掉必出保底；
  *        改件容器的遗物候选改成二选一（按 4 / 5 或点击左右半边替换）；新增 6 份「回声档案」藏在各关检查点旁，
  *        收录进存档（v4，旧档自动迁移）并在标题页按 T / 点右上角查看「回声档案」页。
  * v0.36：按需加载与素材瘦身——标题页只加载主角 13 帧 + 4 张头像 + 标题主视觉（18 张，约 1.2 MB）；——标题页只加载主角 13 帧 + 4 张头像 + 标题主视觉（18 张，约 1.2 MB）；
@@ -5061,17 +5064,43 @@
       drawHatchery(e);
       return;
     }
-    const body = e.flash > 0 ? '#fff6dc' : e.type === 'walker' ? '#b9b09b'
-      : e.type === 'spitter' || e.type === 'researcher' ? '#c9c2ad'
-        : e.type === 'linkCell' ? '#7fae3c'
-          : e.type === 'shieldTrooper' ? '#6f7d86' : '#9fb6ae';
-    ctx.fillStyle = body;
-    ctx.beginPath();
-    ctx.arc(cx, cy, Math.max(18, e.w * 0.4), 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(20,32,26,.7)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
+    // v0.38：俯视关也接位图立绘（预警 / 贴脸切攻击帧），缺图时退回矢量圆点
+    const base = enemyArt[e.type];
+    if (base) {
+      const useAttack = !!enemyAttackArt[e.type] && enemyAttackPose(e);
+      const hitK = e.flash > 0 ? clamp(e.flash / 0.12, 0, 1) : 0;
+      const img = useAttack ? enemyAttackArt[e.type]
+        : (hitK > 0 && enemyHitArt[e.type] ? enemyHitArt[e.type] : base);
+      const floating = e.type === 'drone' || e.type === 'sniperDrone';
+      const k = useAttack && ENEMY_ATTACK_CFG[e.type] ? ENEMY_ATTACK_CFG[e.type].k : 1;
+      const h = e.h * (floating ? 1.35 : 1.12) * k;
+      const w = h * (img.width / img.height);
+      const facing = player.x < cx ? -1 : 1;
+      const bob = Math.sin(elapsed * 3.2 + e.x * 0.03) * (floating ? 3 : 1);
+      // 落地投影先画在脚下，再把立绘底边贴到判定盒底部
+      ctx.fillStyle = 'rgba(4,10,8,.3)';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + e.h * 0.28, Math.max(16, e.w * 0.34), 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.save();
+      try { ctx.filter = hitK > 0 ? 'brightness(1.8)' : 'brightness(1.22)'; } catch (err2) { /* 忽略 */ }
+      ctx.translate(cx, cy + e.h * 0.5 + bob - 2);
+      if (facing < 0) ctx.scale(-1, 1);
+      ctx.drawImage(img, -w * 0.5, -h, w, h);
+      ctx.restore();
+    } else {
+      const body = e.flash > 0 ? '#fff6dc' : e.type === 'walker' ? '#b9b09b'
+        : e.type === 'spitter' || e.type === 'researcher' ? '#c9c2ad'
+          : e.type === 'linkCell' ? '#7fae3c'
+            : e.type === 'shieldTrooper' ? '#6f7d86' : '#9fb6ae';
+      ctx.fillStyle = body;
+      ctx.beginPath();
+      ctx.arc(cx, cy, Math.max(18, e.w * 0.4), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(20,32,26,.7)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
 
     // 朝向玩家的枪口 / 盾牌
     const a = Math.atan2((player.y - player.h / 2) - cy, player.x - cx);
@@ -5137,10 +5166,11 @@
     ctx.lineTo(cx + Math.cos(ang) * 34, cy + Math.sin(ang) * 34);
     ctx.stroke();
     if (p.muzzle > 0) {
-      ctx.fillStyle = '#fff0b8';
-      ctx.beginPath();
-      ctx.arc(cx + Math.cos(ang) * 40, cy + Math.sin(ang) * 40, 8, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.save();
+      ctx.translate(cx + Math.cos(ang) * 40, cy + Math.sin(ang) * 40);
+      ctx.rotate(ang);
+      drawMuzzleFlash(0, 0);
+      ctx.restore();
     }
   }
 
@@ -8143,10 +8173,7 @@
       if (p.muzzle > 0 && !cfg.flash) {
         const mx = cfg.mz ? -ax + w * cfg.mz[0] : ax + w * 0.46;
         const my = cfg.mz ? -h + h * cfg.mz[1] : -h * 0.55;
-        ctx.fillStyle = '#fff0b8';
-        ctx.beginPath();
-        ctx.arc(mx, my, 6, 0, Math.PI * 2);
-        ctx.fill();
+        drawMuzzleFlash(mx, my);
       }
       ctx.restore();
       return true;
@@ -8156,17 +8183,10 @@
     ctx.scale(p.facing, 1);
     ctx.drawImage(img, -ax, -h, w, h);
     if (p.muzzle > 0 && !cfg.flash) {
-      // 射击帧按标定的枪口坐标补闪光；其余帧沿用原来的固定位置圆点
+      // 射击帧按标定的枪口坐标补闪光；其余帧沿用原来的固定位置，形状随当前武器变化
       const mx = cfg.mz ? -ax + w * cfg.mz[0] : ax + w * 0.4;
       const my = cfg.mz ? -h + h * cfg.mz[1] : -h * (name === 'crouch' ? 0.46 : 0.56);
-      ctx.fillStyle = '#fff0b8';
-      ctx.beginPath();
-      ctx.arc(mx, my, 7, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(255,240,184,.45)';
-      ctx.beginPath();
-      ctx.arc(mx, my, 12, 0, Math.PI * 2);
-      ctx.fill();
+      drawMuzzleFlash(mx, my);
     }
     ctx.restore();
     return true;
@@ -8439,10 +8459,7 @@
     ctx.fillStyle = '#2b3a31';
     ctx.fillRect(4, 2, 12, 8);
     if (p.muzzle > 0) {
-      ctx.fillStyle = '#fff0b8';
-      ctx.beginPath();
-      ctx.arc(gunLen + 4, 0, 8, 0, Math.PI * 2);
-      ctx.fill();
+      drawMuzzleFlash(gunLen + 4, 0);
     }
     ctx.restore();
   }
@@ -8476,9 +8493,13 @@
       rr(26 + i * 40, 24, 32, 12, 3);
       ctx.fill();
     }
+    // v0.38：武器图标（按武器形状 + 主题色区分）
+    const wColor = weapon === 'shotgun' ? '#ffd9a0' : weapon === 'rail' ? '#9ad8ff'
+      : weapon === 'grenade' ? '#ffb066' : '#d8fff7';
+    drawWeaponIcon(weapon, 40, 56, 22, wColor);
     ctx.fillStyle = '#cfd8ce';
     ctx.font = '600 14px "PingFang SC", sans-serif';
-    ctx.fillText(weaponName(weapon) + ' · ' + ammoText(weapon) + mkTag(weapon), 26, 62);
+    ctx.fillText(weaponName(weapon) + ' · ' + ammoText(weapon) + mkTag(weapon), 62, 62);
 
     if (isHardcore()) {
       ctx.fillStyle = lives > 1 ? '#ff9a6a' : '#ff5f4a';
@@ -8502,8 +8523,9 @@
     }
     if (build.relic) {
       const rel = relicById(build.relic);
+      drawRelicIcon(build.relic, 36, 122, 15, '#57d0c3');
       ctx.fillStyle = '#57d0c3';
-      ctx.fillText('遗物：' + (rel ? rel.name + ' · ' + rel.hud : build.relic), 26, 126);
+      ctx.fillText('遗物：' + (rel ? rel.name + ' · ' + rel.hud : build.relic), 50, 126);
     }
     if (player.shield > 0) {
       ctx.fillStyle = '#7dd3ff';
@@ -8684,6 +8706,165 @@
     if (line) ctx.fillText(line, x, cy);
   }
 
+  // ---------- 程序化 UI 图标与枪口闪光（v0.38） ----------
+  // 武器 / 改件家族 / 遗物图标全部用 Canvas 现画，不额外引入素材；缺图回退时同样生效。
+  function drawWeaponIcon(w, x, y, s, color) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = Math.max(1.6, s * 0.12);
+    ctx.lineCap = 'round';
+    if (w === 'shotgun') {
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.5, -s * 0.1); ctx.lineTo(s * 0.46, -s * 0.1);
+      ctx.moveTo(-s * 0.5, s * 0.08); ctx.lineTo(s * 0.46, s * 0.08);
+      ctx.moveTo(-s * 0.12, s * 0.08); ctx.lineTo(-s * 0.26, s * 0.36);
+      ctx.stroke();
+    } else if (w === 'rail') {
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.5, 0); ctx.lineTo(s * 0.5, 0);
+      ctx.moveTo(-s * 0.22, -s * 0.16); ctx.lineTo(-s * 0.22, s * 0.16);
+      ctx.moveTo(s * 0.1, -s * 0.16); ctx.lineTo(s * 0.1, s * 0.16);
+      ctx.moveTo(s * 0.3, -s * 0.22); ctx.lineTo(s * 0.48, 0); ctx.lineTo(s * 0.3, s * 0.22);
+      ctx.stroke();
+    } else if (w === 'grenade') {
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.5, 0); ctx.lineTo(s * 0.08, 0);
+      ctx.moveTo(-s * 0.16, 0); ctx.lineTo(-s * 0.3, s * 0.3);
+      ctx.stroke();
+      ctx.beginPath(); ctx.arc(s * 0.22, 0, s * 0.2, 0, Math.PI * 2); ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.5, 0); ctx.lineTo(s * 0.44, 0);
+      ctx.moveTo(-s * 0.04, 0); ctx.lineTo(-s * 0.22, s * 0.34);
+      ctx.moveTo(s * 0.16, 0); ctx.lineTo(s * 0.24, s * 0.2);
+      ctx.moveTo(s * 0.36, -s * 0.1); ctx.lineTo(s * 0.36, s * 0.08);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawModIcon(family, x, y, s, color) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = Math.max(1.6, s * 0.11);
+    ctx.lineCap = 'round';
+    const r = s * 0.42;
+    if (family === 'recycleMag') {
+      ctx.beginPath(); ctx.arc(0, 0, r, 0.4, Math.PI * 1.5); ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(r * 0.86, r * 0.52); ctx.lineTo(r * 0.95, r * 0.1); ctx.lineTo(r * 0.48, r * 0.25);
+      ctx.closePath(); ctx.fill();
+    } else if (family === 'rollSurplus') {
+      ctx.beginPath(); ctx.arc(0, 0, r, Math.PI * 0.9, Math.PI * 2.1); ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.2, -r * 0.1); ctx.lineTo(-r * 0.95, r * 0.28); ctx.lineTo(-r * 0.55, r * 0.95);
+      ctx.closePath(); ctx.fill();
+    } else if (family === 'dangerInstinct') {
+      ctx.beginPath();
+      ctx.moveTo(0, -r); ctx.lineTo(r * 0.86, -r * 0.6); ctx.lineTo(r * 0.72, r * 0.32);
+      ctx.lineTo(0, r); ctx.lineTo(-r * 0.72, r * 0.32); ctx.lineTo(-r * 0.86, -r * 0.6);
+      ctx.closePath(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, -r * 0.36); ctx.lineTo(0, r * 0.4); ctx.stroke();
+    } else if (family === 'quickDraw') {
+      ctx.beginPath();
+      ctx.moveTo(r * 0.25, -r); ctx.lineTo(-r * 0.5, r * 0.08); ctx.lineTo(0, r * 0.08);
+      ctx.lineTo(-r * 0.25, r); ctx.lineTo(r * 0.5, -r * 0.12); ctx.lineTo(0, -r * 0.12);
+      ctx.closePath(); ctx.fill();
+    } else if (family === 'weakOverload') {
+      ctx.beginPath(); ctx.arc(0, 0, r * 0.72, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-r, 0); ctx.lineTo(-r * 0.36, 0);
+      ctx.moveTo(r, 0); ctx.lineTo(r * 0.36, 0);
+      ctx.moveTo(0, -r); ctx.lineTo(0, -r * 0.36);
+      ctx.moveTo(0, r); ctx.lineTo(0, r * 0.36);
+      ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, 0, r * 0.18, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.beginPath(); ctx.arc(0, 0, r * 0.86, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.44, 0); ctx.lineTo(r * 0.44, 0);
+      ctx.moveTo(0, -r * 0.44); ctx.lineTo(0, r * 0.44);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawRelicIcon(id, x, y, s, color) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = Math.max(1.8, s * 0.1);
+    ctx.lineCap = 'round';
+    const r = s * 0.42;
+    if (id === 'symbioticFilter') {
+      ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, 0, r * 0.46, 0, Math.PI * 2); ctx.fill();
+    } else if (id === 'echoMag') {
+      ctx.strokeRect(-r * 0.55, -r * 0.9, r * 1.1, r * 1.8);
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.55, -r * 0.25); ctx.lineTo(r * 0.55, -r * 0.25);
+      ctx.moveTo(0, r * 0.1); ctx.lineTo(0, r * 0.55);
+      ctx.stroke();
+    } else if (id === 'unsentLetter') {
+      ctx.strokeRect(-r * 0.95, -r * 0.66, r * 1.9, r * 1.32);
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.95, -r * 0.66); ctx.lineTo(0, r * 0.12); ctx.lineTo(r * 0.95, -r * 0.66);
+      ctx.stroke();
+    } else {
+      ctx.strokeRect(-r * 0.95, -r * 0.7, r * 1.9, r * 1.4);
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.5, -r * 0.18); ctx.lineTo(r * 0.5, -r * 0.18);
+      ctx.moveTo(-r * 0.5, r * 0.24); ctx.lineTo(r * 0.14, r * 0.24);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // 按当前武器画不同形状的枪口闪光（局部坐标朝右，调用方负责 translate / rotate）
+  function drawMuzzleFlash(mx, my) {
+    const w = weapon || 'rifle';
+    ctx.save();
+    ctx.translate(mx, my);
+    if (w === 'rail') {
+      ctx.strokeStyle = '#9ad8ff';
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(-4, 0); ctx.lineTo(34, 0); ctx.stroke();
+      ctx.strokeStyle = '#e8f8ff';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(26, 0); ctx.stroke();
+      ctx.fillStyle = '#e8f8ff';
+      ctx.beginPath(); ctx.arc(0, 0, 5, 0, Math.PI * 2); ctx.fill();
+    } else if (w === 'shotgun') {
+      ctx.fillStyle = '#ffe0a8';
+      for (const a of [-0.36, 0, 0.36]) {
+        ctx.beginPath();
+        ctx.ellipse(Math.cos(a) * 12 + 4, Math.sin(a) * 12, 10, 4, a, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#fff6dc';
+      ctx.beginPath(); ctx.arc(0, 0, 5, 0, Math.PI * 2); ctx.fill();
+    } else if (w === 'grenade') {
+      ctx.fillStyle = 'rgba(255,176,102,.85)';
+      ctx.beginPath(); ctx.arc(6, 0, 10, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ffe0a8';
+      ctx.beginPath(); ctx.arc(2, 0, 5, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.fillStyle = '#b8f5ea';
+      ctx.beginPath();
+      ctx.moveTo(18, 0); ctx.lineTo(2, -4); ctx.lineTo(0, -7); ctx.lineTo(-3, 0);
+      ctx.lineTo(0, 7); ctx.lineTo(2, 4);
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#fff6dc';
+      ctx.beginPath(); ctx.arc(0, 0, 5, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+
   function drawRewardPanel() {
     ctx.fillStyle = 'rgba(6,10,8,.86)';
     ctx.fillRect(0, 0, W, H);
@@ -8716,9 +8897,21 @@
         ctx.fillRect(r.x + 24 + k * 14, r.y + 60, 8, 4);
       }
 
+      // v0.38：改件家族图标（右侧徽章），效果正文让出 70 px
+      const iconX = r.x + r.w - 48;
+      const iconY = r.y + 118;
+      ctx.fillStyle = 'rgba(87,208,195,.1)';
+      ctx.beginPath();
+      ctx.arc(iconX, iconY, 25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      drawModIcon(c.family, iconX, iconY, 30, accent);
+
       ctx.fillStyle = '#cfd8ce';
       ctx.font = '14px "PingFang SC", sans-serif';
-      wrapText(c.effect, r.x + 24, r.y + 104, r.w - 48, 22);
+      wrapText(c.effect, r.x + 24, r.y + 104, r.w - 104, 22);
 
       if (c.cost) {
         ctx.fillStyle = '#ff9a6a';
@@ -8796,9 +8989,10 @@
           ctx.strokeStyle = 'rgba(87,208,195,.45)';
           ctx.lineWidth = 1;
           ctx.stroke();
+          drawRelicIcon(opt.id, r.x + 24, r.y + 22, 18, '#57d0c3');
           ctx.fillStyle = '#a9eee3';
           ctx.font = '700 14px "PingFang SC", sans-serif';
-          ctx.fillText((i === 0 ? '4' : '5') + ' · ' + opt.name, r.x + r.w / 2, r.y + 19);
+          ctx.fillText((i === 0 ? '4' : '5') + ' · ' + opt.name, r.x + r.w / 2 + 10, r.y + 19);
           ctx.fillStyle = '#cfd8ce';
           ctx.font = '600 11px "PingFang SC", sans-serif';
           ctx.fillText(opt.short || opt.effect, r.x + r.w / 2, r.y + 38);
@@ -9024,7 +9218,7 @@
       ctx.fillRect(W / 2 - lineW / 2, 208, lineW, 2);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.37', W / 2, 238);
+      ctx.fillText('灰盒可玩原型 v0.38', W / 2, 238);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('三年前，一支救援队在禁区失联；白塔封锁了整片区域。', W / 2, 288);
