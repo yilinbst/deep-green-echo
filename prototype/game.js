@@ -1,4 +1,6 @@
-/* 深绿回声 · 灰盒原型 v0.44
+/* 深绿回声 · 灰盒原型 v0.45
+ * v0.45：素材转 WebP——全部 65 张位图（背景 / 主角动作帧 / 头像 / 敌人与 Boss / 剧情插画）由 JPEG 转成 WebP 80，
+ *        总体积 6.9 MB → 2.9 MB（约 42%），码率、尺寸与抠底 / 受击帧管线不变，按需加载与缺图回退保持原样。
  * v0.44：Boss 待机 / 硬直整帧试点——回响救援机新增两张整幅位图（待机：折臂悬浮；硬直：机体歪斜开裂、
  *        双臂下垂、顶灯熄灭、核心冒烟），像素扫描标定高度 / 锚点 / 核心 / 顶灯 / 阴影；
  *        待机与硬直不再用拆件拼摆，蓄力与出招仍走原动作帧，受击换同画幅高亮帧，缺图自动回退拆件分支；
@@ -4996,12 +4998,12 @@
   }
 
   const BACKDROPS = {
-    'level-1': { src: 'assets/bg-level1.jpg', fit: 800 },
-    'level-2': { src: 'assets/bg-level2b.jpg', fit: 820 },
-    'level-3': { src: 'assets/bg-level3.jpg', fit: 860 },
-    'level-4': { src: 'assets/bg-level4.jpg', fit: 765 },
-    'level-5': { src: 'assets/bg-level5.jpg', fit: 760 },
-    'level-6': { src: 'assets/bg-level6.jpg', fit: 810 },
+    'level-1': { src: 'assets/bg-level1.webp', fit: 800 },
+    'level-2': { src: 'assets/bg-level2b.webp', fit: 820 },
+    'level-3': { src: 'assets/bg-level3.webp', fit: 860 },
+    'level-4': { src: 'assets/bg-level4.webp', fit: 765 },
+    'level-5': { src: 'assets/bg-level5.webp', fit: 760 },
+    'level-6': { src: 'assets/bg-level6.webp', fit: 810 },
   };
   const sceneArt = {};
 
@@ -5033,16 +5035,16 @@
   // ---------- 剧情插画 / 无线电头像（v0.35） ----------
   // 三张关键剧情插画：标题主视觉 / 终幕真相 / 终幕告别；四张无线电头像。
   const STORY_ART = {
-    entry: 'assets/story-entry.jpg',
-    truth: 'assets/story-truth.jpg',
-    farewell: 'assets/story-farewell.jpg',
+    entry: 'assets/story-entry.webp',
+    truth: 'assets/story-truth.webp',
+    farewell: 'assets/story-farewell.webp',
   };
   const storyArt = {};
   const PORTRAIT_SPRITES = {
-    hero: 'assets/portrait-hero.jpg',
-    operator: 'assets/portrait-operator.jpg',
-    captain: 'assets/portrait-captain.jpg',
-    company: 'assets/portrait-company.jpg',
+    hero: 'assets/portrait-hero.webp',
+    operator: 'assets/portrait-operator.webp',
+    captain: 'assets/portrait-captain.webp',
+    company: 'assets/portrait-company.webp',
   };
   const portraitArt = {};
 
@@ -7509,25 +7511,25 @@
   // ---------- 敌人立绘 ----------
   // 每种敌人一张位图，运行时抠图后按判定盒缩放；预警线仍用程序化绘制，保证可读性。
   const ENEMY_SPRITES = {
-    walker: 'assets/enemy-walker.jpg',
-    spitter: 'assets/enemy-spitter.jpg',
-    turret: 'assets/enemy-turret.jpg',
-    drone: 'assets/enemy-drone.jpg',
-    researcher: 'assets/enemy-researcher.jpg',
-    linkCell: 'assets/enemy-cell.jpg',
-    shieldTrooper: 'assets/enemy-shield.jpg',
-    sniperDrone: 'assets/enemy-sniper.jpg',
+    walker: 'assets/enemy-walker.webp',
+    spitter: 'assets/enemy-spitter.webp',
+    turret: 'assets/enemy-turret.webp',
+    drone: 'assets/enemy-drone.webp',
+    researcher: 'assets/enemy-researcher.webp',
+    linkCell: 'assets/enemy-cell.webp',
+    shieldTrooper: 'assets/enemy-shield.webp',
+    sniperDrone: 'assets/enemy-sniper.webp',
   };
   // 攻击 / 蓄力动作帧（v0.35）：每种敌人多一张开火 / 扑击位图，预警或贴脸时替换立绘。
   const ENEMY_ATTACK_SPRITES = {
-    walker: 'assets/enemy-walker-attack.jpg',
-    spitter: 'assets/enemy-spitter-attack.jpg',
-    turret: 'assets/enemy-turret-attack.jpg',
-    drone: 'assets/enemy-drone-attack.jpg',
-    researcher: 'assets/enemy-researcher-attack.jpg',
-    linkCell: 'assets/enemy-cell-attack.jpg',
-    shieldTrooper: 'assets/enemy-shield-attack.jpg',
-    sniperDrone: 'assets/enemy-sniper-attack.jpg',
+    walker: 'assets/enemy-walker-attack.webp',
+    spitter: 'assets/enemy-spitter-attack.webp',
+    turret: 'assets/enemy-turret-attack.webp',
+    drone: 'assets/enemy-drone-attack.webp',
+    researcher: 'assets/enemy-researcher-attack.webp',
+    linkCell: 'assets/enemy-cell-attack.webp',
+    shieldTrooper: 'assets/enemy-shield-attack.webp',
+    sniperDrone: 'assets/enemy-sniper-attack.webp',
   };
   // k：攻击帧相对待机立绘的缩放系数（像素扫描两图包围盒高度比，保证换帧时体型一致）
   const ENEMY_ATTACK_CFG = {
@@ -7836,31 +7838,31 @@
   // 第一个试点：回响救援机 = 躯干 + 左右手臂两张图，挂到原有状态机上；
   // 核心、探照灯、过热环与横扫预警仍由代码画，保证弱点与出招提示不被美术盖掉。
   const BOSS_ART = {
-    resonatorBody: 'assets/boss-resonator-body.jpg',
-    resonatorArm: 'assets/boss-resonator-arm.jpg',
-    ironchewBody: 'assets/boss-ironchew-body.jpg',
-    multiarmBody: 'assets/boss-multiarm-body.jpg',
-    multiarmArm: 'assets/boss-multiarm-arm.jpg',
-    gatekeeperPod: 'assets/boss-gatekeeper-pod.jpg',
-    gatekeeperShield: 'assets/boss-gatekeeper-shield.jpg',
-    hatcheryRing: 'assets/boss-hatchery-ring.jpg',
-    echoBody: 'assets/boss-echo-body.jpg',
+    resonatorBody: 'assets/boss-resonator-body.webp',
+    resonatorArm: 'assets/boss-resonator-arm.webp',
+    ironchewBody: 'assets/boss-ironchew-body.webp',
+    multiarmBody: 'assets/boss-multiarm-body.webp',
+    multiarmArm: 'assets/boss-multiarm-arm.webp',
+    gatekeeperPod: 'assets/boss-gatekeeper-pod.webp',
+    gatekeeperShield: 'assets/boss-gatekeeper-shield.webp',
+    hatcheryRing: 'assets/boss-hatchery-ring.webp',
+    echoBody: 'assets/boss-echo-body.webp',
     // 整帧待机 / 硬直位图（v0.44 试点）：回响救援机两张整幅图，待机与硬直不再靠拆件拼摆
-    resonatorIdle: 'assets/boss-resonator-idle.jpg',
-    resonatorStagger: 'assets/boss-resonator-stagger.jpg',
+    resonatorIdle: 'assets/boss-resonator-idle.webp',
+    resonatorStagger: 'assets/boss-resonator-stagger.webp',
     // 逐帧动作位图（v0.33）：六台 Boss 各两张整幅整图——蓄力（windup）与出招（strike）
-    resonatorWindup: 'assets/boss-resonator-windup.jpg',
-    resonatorStrike: 'assets/boss-resonator-strike.jpg',
-    ironchewWindup: 'assets/boss-ironchew-windup.jpg',
-    ironchewStrike: 'assets/boss-ironchew-strike.jpg',
-    multiarmWindup: 'assets/boss-multiarm-windup.jpg',
-    multiarmStrike: 'assets/boss-multiarm-strike.jpg',
-    gatekeeperWindup: 'assets/boss-gatekeeper-windup.jpg',
-    gatekeeperStrike: 'assets/boss-gatekeeper-strike.jpg',
-    hatcheryWindup: 'assets/boss-hatchery-windup.jpg',
-    hatcheryStrike: 'assets/boss-hatchery-strike.jpg',
-    echoWindup: 'assets/boss-echo-windup.jpg',
-    echoStrike: 'assets/boss-echo-strike.jpg',
+    resonatorWindup: 'assets/boss-resonator-windup.webp',
+    resonatorStrike: 'assets/boss-resonator-strike.webp',
+    ironchewWindup: 'assets/boss-ironchew-windup.webp',
+    ironchewStrike: 'assets/boss-ironchew-strike.webp',
+    multiarmWindup: 'assets/boss-multiarm-windup.webp',
+    multiarmStrike: 'assets/boss-multiarm-strike.webp',
+    gatekeeperWindup: 'assets/boss-gatekeeper-windup.webp',
+    gatekeeperStrike: 'assets/boss-gatekeeper-strike.webp',
+    hatcheryWindup: 'assets/boss-hatchery-windup.webp',
+    hatcheryStrike: 'assets/boss-hatchery-strike.webp',
+    echoWindup: 'assets/boss-echo-windup.webp',
+    echoStrike: 'assets/boss-echo-strike.webp',
   };
   const bossArt = {};
   const bossHitArt = {};
@@ -8680,22 +8682,22 @@
   // 缺帧回退到站立帧，图片未就绪或测试环境没有 DOM 时自动退回程序化绘制。
   // h / w：相对判定盒高度的绘制倍率（prone 用 w 表示按宽度算）；ax：锚点在裁切后的横向比例。
   const HERO_FRAMES = {
-    stand: { src: 'assets/hero-stand.jpg', h: 1.04, ax: 0.42 },
-    runA: { src: 'assets/hero-run-a.jpg', h: 1.02, ax: 0.57 },
-    runB: { src: 'assets/hero-run-b.jpg', h: 1.02, ax: 0.45 },
-    jump: { src: 'assets/hero-jump.jpg', h: 0.98, ax: 0.42 },
-    hurt: { src: 'assets/hero-hurt.jpg', h: 1.00, ax: 0.48 },
-    crouch: { src: 'assets/hero-crouch.jpg', h: 1.04, ax: 0.45 },
-    roll: { src: 'assets/hero-roll.jpg', h: 1.06, ax: 0.54 },
-    prone: { src: 'assets/hero-prone.jpg', mode: 'w', w: 3.1, ax: 0.5 },
+    stand: { src: 'assets/hero-stand.webp', h: 1.04, ax: 0.42 },
+    runA: { src: 'assets/hero-run-a.webp', h: 1.02, ax: 0.57 },
+    runB: { src: 'assets/hero-run-b.webp', h: 1.02, ax: 0.45 },
+    jump: { src: 'assets/hero-jump.webp', h: 0.98, ax: 0.42 },
+    hurt: { src: 'assets/hero-hurt.webp', h: 1.00, ax: 0.48 },
+    crouch: { src: 'assets/hero-crouch.webp', h: 1.04, ax: 0.45 },
+    roll: { src: 'assets/hero-roll.webp', h: 1.06, ax: 0.54 },
+    prone: { src: 'assets/hero-prone.webp', mode: 'w', w: 3.1, ax: 0.5 },
     // 射击帧：站 / 跑 / 跳各一张举枪瞄准位图；mz 是枪口在抠底包围盒内的归一化坐标，
     // flash 标记图里已经画了枪口闪光，不再叠程序化圆点。
-    fireStand: { src: 'assets/hero-fire-stand.jpg', h: 1.06, ax: 0.45, mz: [0.985, 0.135] },
-    fireRun: { src: 'assets/hero-fire-run.jpg', h: 1.02, ax: 0.45, mz: [0.885, 0.135], flash: true },
-    fireJump: { src: 'assets/hero-fire-jump.jpg', h: 0.95, ax: 0.16, mz: [0.88, 0.165], flash: true },
+    fireStand: { src: 'assets/hero-fire-stand.webp', h: 1.06, ax: 0.45, mz: [0.985, 0.135] },
+    fireRun: { src: 'assets/hero-fire-run.webp', h: 1.02, ax: 0.45, mz: [0.885, 0.135], flash: true },
+    fireJump: { src: 'assets/hero-fire-jump.webp', h: 0.95, ax: 0.16, mz: [0.88, 0.165], flash: true },
     // v0.35：蹲 / 卧也补上独立射击帧（此前沿用蹲 / 卧帧叠程序化圆点）
-    fireCrouch: { src: 'assets/hero-fire-crouch.jpg', h: 1.04, ax: 0.47, mz: [0.905, 0.26] },
-    fireProne: { src: 'assets/hero-fire-prone.jpg', mode: 'w', w: 3.1, ax: 0.5, mz: [0.985, 0.425], flash: true },
+    fireCrouch: { src: 'assets/hero-fire-crouch.webp', h: 1.04, ax: 0.47, mz: [0.905, 0.26] },
+    fireProne: { src: 'assets/hero-fire-prone.webp', mode: 'w', w: 3.1, ax: 0.5, mz: [0.985, 0.425], flash: true },
   };
   const heroArt = { ready: false, keyed: null, frames: {}, hits: {} };
   let heroArtOn = true;
@@ -10059,7 +10061,7 @@
       ctx.fillRect(W / 2 - lineW / 2, 208, lineW, 2);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.44', W / 2, 238);
+      ctx.fillText('灰盒可玩原型 v0.45', W / 2, 238);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('三年前，一支救援队在禁区失联；白塔封锁了整片区域。', W / 2, 288);

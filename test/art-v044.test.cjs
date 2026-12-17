@@ -25,7 +25,7 @@ test('待机 / 硬直整帧配置与素材：回响救援机两张新图登记�
     assert.ok(cfg.shadow > 40 && cfg.shadow < 160);
   }
   assert.ok(stagger.h < idle.h, '硬直整帧应比待机略小（塌陷感）');
-  for (const file of ['boss-resonator-idle.jpg', 'boss-resonator-stagger.jpg']) {
+  for (const file of ['boss-resonator-idle.webp', 'boss-resonator-stagger.webp']) {
     const full = path.join(ASSETS, file);
     assert.ok(fs.existsSync(full), '缺少素材：' + file);
     const size = fs.statSync(full).size;

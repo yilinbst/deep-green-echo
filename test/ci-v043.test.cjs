@@ -43,7 +43,7 @@ test('素材加载失败自动重试：两次失败后第三次成功，进度�
   api.ensureSceneArt('level-1');
   const mine = Fake.attempts.filter(u => u.indexOf('bg-level1') >= 0);
   assert.equal(mine.length, 3, '初始请求 + 2 次重试');
-  assert.equal(mine[0], 'assets/bg-level1.jpg');
+  assert.equal(mine[0], 'assets/bg-level1.webp');
   assert.ok(mine[1].includes('retry=1'));
   assert.ok(mine[2].includes('retry=2'));
   assert.equal(api.assetProgress.total, totalBefore + 1);

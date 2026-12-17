@@ -42,7 +42,7 @@ test('素材体积回归：全部位图引用存在，总体积受控，初始�
 
   // 标题页只应直接请求：主角 13 帧 + 头像 4 张 + 标题主视觉 1 张 = 18 张
   const heroBlock = src.slice(src.indexOf('const HERO_FRAMES = {'), src.indexOf('const heroArt ='));
-  const heroCount = (heroBlock.match(/assets\/hero-[\w-]+\.jpg/g) || []).length;
+  const heroCount = (heroBlock.match(/assets\/hero-[\w-]+\.webp/g) || []).length;
   const titleCount = heroCount + 4 + 1;
   assert.equal(heroCount, 13, '主角动作帧应为 13 张');
   assert.equal(titleCount, 18);
