@@ -1,4 +1,8 @@
-/* 深绿回声 · 灰盒原型 v0.45
+/* 深绿回声 · 灰盒原型 v0.46
+ * v0.46：Boss 待机 / 硬直整帧铺开——回声领队新增两张整幅 WebP 位图（待机站立 / 硬直单膝跪地、面罩裂痕、胸口核心冒烟），
+ *        像素扫描标定高度 / 锚点 / 胸口核心 / 面罩补光 / 阴影；待机与硬直改画整帧，蓄力与出招仍走动作帧；
+ *        硬直核心下移到 -160（仍在 ±40 核心判定带内）避免跪姿被拉得比站姿更高；多臂（断臂）/ 门神（护盾开合）/
+ *        铁啮（旋转钻头）/ 孵化心（自转外环）因动态部件继续保留拆件分支。
  * v0.45：素材转 WebP——全部 65 张位图（背景 / 主角动作帧 / 头像 / 敌人与 Boss / 剧情插画）由 JPEG 转成 WebP 80，
  *        总体积 6.9 MB → 2.9 MB（约 42%），码率、尺寸与抠底 / 受击帧管线不变，按需加载与缺图回退保持原样。
  * v0.44：Boss 待机 / 硬直整帧试点——回响救援机新增两张整幅位图（待机：折臂悬浮；硬直：机体歪斜开裂、
@@ -6946,28 +6950,33 @@
     const t = echoPoseTransform(e);
     const act = bossActionArt(e, 'echoWindup', 'echoStrike');
     const cfg = act ? BOSS_ACTION_CFG[act.key] : null;
-    const img = act ? act.img : bossFrameArt('echoBody', e);
+    // 待机 / 硬直整帧（v0.46）：优先画整幅待机或硬直图，缺图落回原躯干立绘；
+    // 蓄力 / 出招仍用动作帧，受击瞬间自动换同画幅高亮帧。
+    const poseKey = e.stagger > 0 ? 'echoStagger' : 'echoIdle';
+    const whole = !act && bossArt[poseKey] ? { key: poseKey, cfg: BOSS_POSE_CFG[poseKey] } : null;
+    const img = act ? act.img : whole ? bossFrameArt(whole.key, e) : bossFrameArt('echoBody', e);
     if (!img) return;
-    const bh = act ? cfg.h : 250;
+    const bh = act ? cfg.h : whole ? whole.cfg.h : 250;
     const bw = bh * (img.width / img.height);
     // 待机立绘的披风向右拖长，包围盒中心偏右；把人物往右挪 0.21 个身宽，
     // 让图里的胸口核心（距左 0.29 身宽）正好落在 e.x 上，和判定、核心光晕对齐。
-    // 动作帧按各自标定的核心锚点 ax 对齐，核心同样落在 e.x 上。
-    const drawX = act ? -bw * cfg.ax : -bw / 2 + bw * 0.21;
-    groundShadow(e.x, e.y + 4, 66 + (t.pose === 'windup' ? 4 : 0), 0.34);
+    // 动作帧与整帧按各自标定的核心锚点 ax 对齐，核心同样落在 e.x 上。
+    const drawX = act ? -bw * cfg.ax : whole ? -bw * whole.cfg.ax : -bw / 2 + bw * 0.21;
+    groundShadow(e.x, e.y + 4, (whole ? whole.cfg.shadow : 66) + (t.pose === 'windup' ? 4 : 0), 0.34);
     ctx.save();
     ctx.translate(e.x + t.dx, e.y + 2 + t.dy);
     if (t.lean) ctx.rotate(t.lean);
     if (t.squash !== 1) ctx.scale(1 + (1 - t.squash) * 0.4, t.squash);
     if (t.hitK > 0) ctx.translate(Math.sin(elapsed * 85) * 4 * t.hitK, 0);
-    if (e.flash > 0 && !act && !bossHitArt.echoBody) {
+    if (e.flash > 0 && !act && !bossHitArt[whole ? whole.key : 'echoBody']) {
       try { ctx.filter = 'brightness(1.6)'; } catch (err14) { /* 忽略 */ }
     } else if (p3 && e.flash <= 0) {
       try { ctx.filter = 'saturate(.72) brightness(1.04)'; } catch (err15) { /* 忽略 */ }
     }
     ctx.drawImage(img, drawX, -bh, bw, bh);
-    // 面罩与天线补光：图里是静态发光体，位置按图里面罩的比例标定
+    // 面罩与天线补光：图里是静态发光体，位置按图里面罩的比例标定（硬直时降到弱光）
     if (act) glowBall(cfg.visor[0], cfg.visor[1], 6, p3 ? '#ff9a6a' : '#a9eee3', 0.32);
+    else if (whole) glowBall(whole.cfg.visor[0], whole.cfg.visor[1], 6, p3 ? '#ff9a6a' : '#a9eee3', e.stagger > 0 ? 0.16 : 0.32);
     else glowBall(bw * 0.02, -bh + bh * 0.10, 6, p3 ? '#ff9a6a' : '#a9eee3', 0.32);
     // 三阶段：胸口裂纹 + 橙色渗出，提示外壳已经裂开
     if (p3) {
@@ -7225,10 +7234,13 @@
     ctx.fill();
     }
 
-    // 核心：跟着动作帧位移，蓄力时搏动更快
+    // 核心：跟着动作帧位移，蓄力时搏动更快；整帧待机 / 硬直按各自标定坐标叠加
     const bodyT = bossArt.echoBody ? echoPoseTransform(e) : null;
+    const echoWholeKey = e.stagger > 0 ? 'echoStagger' : 'echoIdle';
+    const echoWholeCfg = !bossActionKey(e, 'echoWindup', 'echoStrike') && bossArt[echoWholeKey]
+      ? BOSS_POSE_CFG[echoWholeKey] : null;
     const coreX = x + (bodyT ? bodyT.dx : 0);
-    const coreY = bossCoreY(e) + (bodyT ? bodyT.dy : 0);
+    const coreY = (echoWholeCfg ? echoWholeCfg.cy : bossCoreY(e)) + (bodyT ? bodyT.dy : 0);
     const pulse = 1 + Math.sin(elapsed * (bodyT && bodyT.pose === 'windup' ? 10 : 5)) * (bodyT && bodyT.pose === 'windup' ? 0.14 : 0.1);
     const glowGrad = ctx.createRadialGradient(coreX, coreY, 4, coreX, coreY, 56);
     glowGrad.addColorStop(0, p3 ? 'rgba(255,154,106,.5)' : 'rgba(169,238,227,.45)');
@@ -7850,6 +7862,9 @@
     // 整帧待机 / 硬直位图（v0.44 试点）：回响救援机两张整幅图，待机与硬直不再靠拆件拼摆
     resonatorIdle: 'assets/boss-resonator-idle.webp',
     resonatorStagger: 'assets/boss-resonator-stagger.webp',
+    // 整帧待机 / 硬直位图（v0.46）：回声领队两张整幅图（待机站立 / 硬直单膝跪地冒烟）
+    echoIdle: 'assets/boss-echo-idle.webp',
+    echoStagger: 'assets/boss-echo-stagger.webp',
     // 逐帧动作位图（v0.33）：六台 Boss 各两张整幅整图——蓄力（windup）与出招（strike）
     resonatorWindup: 'assets/boss-resonator-windup.webp',
     resonatorStrike: 'assets/boss-resonator-strike.webp',
@@ -7894,6 +7909,10 @@
   const BOSS_POSE_CFG = {
     resonatorIdle: { h: 252, ax: 0.497, cy: -132, lamp: [0.8, -237.2], shadow: 94 },
     resonatorStagger: { h: 230, ax: 0.579, cy: -139, lamp: [-36.9, -206.9], shadow: 82 },
+    // 回声领队：胸口核心仍压在 bossCoreY(-180) 附近；硬直跪姿取 cy=-160（仍在 ±40 核心判定带内），
+    // 避免为了对齐 -180 把跪姿拉得比站姿还高。visor 坐标为面罩补光点。
+    echoIdle: { h: 233, ax: 0.2515, cy: -180, visor: [8.0, -216.9], shadow: 64 },
+    echoStagger: { h: 284, ax: 0.4258, cy: -160, visor: [-19.0, -215.4], shadow: 78 },
   };
 
   // 每台 Boss 只在自己的关卡加载对应拆件与动作帧，避免开局一次性拉满 23 张。
@@ -7903,7 +7922,7 @@
     multiarm: ['multiarmBody', 'multiarmArm', 'multiarmWindup', 'multiarmStrike'],
     gatekeeper: ['gatekeeperPod', 'gatekeeperShield', 'gatekeeperWindup', 'gatekeeperStrike'],
     hatchery: ['hatcheryRing', 'hatcheryWindup', 'hatcheryStrike'],
-    echoLeader: ['echoBody', 'echoWindup', 'echoStrike'],
+    echoLeader: ['echoBody', 'echoIdle', 'echoStagger', 'echoWindup', 'echoStrike'],
   };
   const bossArtRequested = {};
 
@@ -10061,7 +10080,7 @@
       ctx.fillRect(W / 2 - lineW / 2, 208, lineW, 2);
       ctx.fillStyle = '#e8843c';
       ctx.font = '600 18px "PingFang SC", sans-serif';
-      ctx.fillText('灰盒可玩原型 v0.45', W / 2, 238);
+      ctx.fillText('灰盒可玩原型 v0.46', W / 2, 238);
       ctx.fillStyle = '#9faa9f';
       ctx.font = '15px "PingFang SC", sans-serif';
       ctx.fillText('三年前，一支救援队在禁区失联；白塔封锁了整片区域。', W / 2, 288);

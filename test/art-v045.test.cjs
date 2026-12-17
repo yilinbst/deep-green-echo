@@ -10,7 +10,7 @@ const ROOT = path.join(__dirname, '..');
 const PROTOTYPE = path.join(ROOT, 'prototype');
 const ASSETS = path.join(PROTOTYPE, 'assets');
 
-test('全部素材引用切换为 WebP：无残留 jpg 引用，65 张文件齐全且总体积受控', () => {
+test('全部素材引用切换为 WebP：无残留 jpg 引用，67 张文件齐全且总体积受控', () => {
   const src = fs.readFileSync(path.join(PROTOTYPE, 'game.js'), 'utf8');
   const jpgRefs = src.match(/assets\/[A-Za-z0-9._-]+\.jpg['"]/g) || [];
   assert.equal(jpgRefs.length, 0, '不应再引用 jpg 素材：' + jpgRefs.slice(0, 3).join(', '));
@@ -18,7 +18,7 @@ test('全部素材引用切换为 WebP：无残留 jpg 引用，65 张文件齐�
   const re = /assets\/[A-Za-z0-9._-]+\.webp/g;
   let m;
   while ((m = re.exec(src)) !== null) refs.add(m[0]);
-  assert.equal(refs.size, 65, '应正好引用 65 张 WebP 素材：' + refs.size);
+  assert.equal(refs.size, 67, '应正好引用 67 张 WebP 素材：' + refs.size);
   let total = 0;
   for (const rel of refs) {
     const file = path.join(PROTOTYPE, rel);
