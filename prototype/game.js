@@ -1,4 +1,8 @@
-/* 深绿回声 · 灰盒原型 v0.52
+/* 深绿回声 · 灰盒原型 v0.53
+ * v0.53：表现层统一——新增 drawInkPart 墨线部件质感（受光渐变 + 裁剪高光 + 状态裂纹 + 过热余烬），
+ *        接入铁啮钻头 / 安装座、门神底座与核心柱、回响救援机底座，多臂断臂补撕裂残端与跳动火花；
+ *        六台 Boss 核心随残血 / 阶段长出裂纹并在过热窗口泛光；普通敌人受击追加 0.04 秒 hit-stop
+ *        姿态定格与朝弹道方向的后挫（只影响表现，判定与数值不变）。
  * v0.52：美术扩容 26 张——六台 Boss 各补一招专属蓄力 / 出招整帧（回响救援机横扫、铁啮钻头突进、
  *        多臂重砸、门神冲撞、孵化心脉冲、回声领队冲锋，共 12 张，像素扫描标定核心 / 灯 / 钻头座 / 中央孔 / 面罩，
  *        缺图回退通用动作帧）；八种敌人各补一张倒地残骸帧（死亡优先播放滑落定格 → 伏地余尘 → 淡出，
@@ -148,7 +152,7 @@
 (() => {
   'use strict';
 
-  const GAME_VERSION = 'v0.52';
+  const GAME_VERSION = 'v0.53';
   const canvas = document.getElementById('game');
   const ctx = canvas.getContext('2d');
   const W = 1280;
@@ -3488,6 +3492,7 @@
       // 对 Boss 同样每跳只掉 1 点，避免信标变成逃课手段
       e.hp -= 1;
       e.flash = 0.12;
+      markEnemyHit(e, ex - bx);
       hit += 1;
       if (e.hp <= 0) killEnemy(e, 'support');
     }
@@ -4002,6 +4007,7 @@
       if (e.dead || !inRange(ebox(e))) continue;
       e.hp -= damage;
       e.flash = 0.12;
+      markEnemyHit(e, (e.x + e.w / 2) - x);
       if (e.hp <= 0) killEnemy(e, 'grenade');
     }
     for (const sp of spores) {
@@ -4088,10 +4094,20 @@
     sfx(heavy ? 'snipe' : 'enemyWarn');
   }
 
+  // v0.53：敌人受击定格与后挫——命中后 0.04 秒姿态定格、向弹道方向轻微滑退；只影响表现，不改数值。
+  function markEnemyHit(e, dirX) {
+    if (!e || e.dead || e.type === 'boss') return;
+    e.hitStop = 0.04;
+    e.recoil = 1;
+    e.recoilDir = sign(dirX || 1);
+  }
+
   function enemyUpdate(e, dt) {
     if (e.dead) return;
     if (e.type === 'boss') { bossUpdate(e, dt); return; }
     e.flash = Math.max(0, e.flash - dt);
+    if (e.hitStop > 0) e.hitStop = Math.max(0, e.hitStop - dt);
+    if (e.recoil > 0) e.recoil = Math.max(0, e.recoil - dt * 9);
     if (isTopdown()) { enemyUpdateTopdown(e, dt); return; }
     const dx = player.x - e.x;
     const dist = Math.hypot(dx, player.y - e.y);
@@ -5031,6 +5047,7 @@
             }
             e.hp -= dmg;
             e.flash = 0.12;
+            markEnemyHit(e, b.vx || ((e.x + e.w / 2) - b.x));
             consumeHit(b, e);
             burst(b.x, b.y, overloaded ? '#ffb066' : '#fff4d0', overloaded ? 10 : 4, overloaded ? 180 : 120);
             sfx(e.type === 'boss' || e.type === 'turret' ? 'hitShell' : 'hitFlesh');
@@ -5130,6 +5147,123 @@
     ctx.stroke();
     ctx.fillStyle = alpha(shade(base, 0.55), 0.5);
     ctx.fillRect(x + 3, y + 2, Math.max(0, w - 6), 2);
+  }
+
+  // v0.53：程序化拆件统一质感——墨线描边 + 上亮下暗的受光渐变 + 裁剪内高光，
+  // 并可叠加状态化裂纹（cracks 0~1）与过热余烬（heat 0~1），全部由调用方给出路径与包围盒。
+  function drawInkPart(pathFn, opts) {
+    const o = opts || {};
+    const box = o.box || { x: -20, y: -20, w: 40, h: 40 };
+    ctx.save();
+    if (o.glow) {
+      ctx.save();
+      ctx.globalAlpha = (o.glowAlpha === undefined ? 0.32 : o.glowAlpha) * (0.8 + Math.sin(elapsed * 6 + (o.seed || 0)) * 0.2);
+      ctx.fillStyle = o.glow;
+      ctx.beginPath();
+      pathFn(ctx);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.beginPath();
+    pathFn(ctx);
+    const g = ctx.createLinearGradient(box.x, box.y, box.x, box.y + box.h);
+    g.addColorStop(0, o.top || '#aab6ac');
+    g.addColorStop(0.55, o.mid || o.top || '#7a857c');
+    g.addColorStop(1, o.bottom || '#3f4a43');
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.save();
+    ctx.beginPath();
+    pathFn(ctx);
+    ctx.clip();
+    // 顶部受光带
+    const rim = ctx.createLinearGradient(box.x, box.y, box.x, box.y + box.h * 0.55);
+    rim.addColorStop(0, 'rgba(255,255,255,.28)');
+    rim.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = rim;
+    ctx.fillRect(box.x, box.y, box.w, box.h);
+    // 裂纹：随机折线，随损坏程度增密
+    const cracks = clamp(o.cracks || 0, 0, 1);
+    if (cracks > 0) {
+      const seed = o.seed || 1;
+      ctx.strokeStyle = 'rgba(14,20,17,' + (0.4 + cracks * 0.32).toFixed(2) + ')';
+      ctx.lineWidth = 1.4;
+      const n = 2 + Math.round(cracks * 2);
+      for (let i = 0; i < n; i += 1) {
+        const h1 = Math.sin(seed * 12.9898 + i * 78.233) * 43758.5453;
+        const h2 = Math.sin(seed * 4.1414 + i * 31.7) * 9631.1;
+        const u = h1 - Math.floor(h1);
+        const v = h2 - Math.floor(h2);
+        let cx = box.x + box.w * (0.18 + u * 0.64);
+        let cy = box.y + box.h * (0.12 + v * 0.5);
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        for (let k = 1; k <= 4; k += 1) {
+          const jitter = Math.sin(seed * 9.1 + i * 3.7 + k * 2.3) * box.w * 0.09;
+          cx += box.w * 0.07 * (k % 2 ? 1 : -0.7);
+          cy += box.h * 0.09;
+          ctx.lineTo(cx + jitter * 0.4, cy);
+        }
+        ctx.stroke();
+      }
+    }
+    // 过热：底部向上泛橙红余烬
+    const heat = clamp(o.heat || 0, 0, 1);
+    if (heat > 0) {
+      const flick = 0.75 + Math.sin(elapsed * 16 + (o.seed || 0)) * 0.25;
+      const hg = ctx.createLinearGradient(box.x, box.y + box.h * 0.35, box.x, box.y + box.h);
+      hg.addColorStop(0, 'rgba(255,110,64,0)');
+      hg.addColorStop(0.7, 'rgba(255,122,72,' + (0.32 * heat * flick).toFixed(2) + ')');
+      hg.addColorStop(1, 'rgba(255,214,140,' + (0.5 * heat * flick).toFixed(2) + ')');
+      ctx.fillStyle = hg;
+      ctx.fillRect(box.x, box.y, box.w, box.h);
+    }
+    ctx.restore();
+    // 墨线外轮廓
+    ctx.strokeStyle = o.ink || 'rgba(12,18,15,.82)';
+    ctx.lineWidth = o.line || 2.4;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    pathFn(ctx);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // v0.53：Boss 拆件状态化参数——残血 / 进入二阶段后裂纹加深，过热 / 蓄力 / 可反击窗口泛起余烬。
+  function bossPartState(e) {
+    if (!e) return { cracks: 0, heat: 0 };
+    const hpK = clamp(1 - e.hp / Math.max(1, e.maxHp), 0, 1);
+    const cracks = clamp((hpK - 0.25) * 1.3 + (e.phase >= 2 ? 0.25 : 0), 0, 1);
+    const heat = clamp((e.vulnerable > 0 || e.charging > 0 ? 0.9 : e.phase >= 2 ? 0.4 + hpK * 0.35 : hpK * 0.2), 0, 1);
+    return { cracks, heat };
+  }
+
+  // v0.53：Boss 核心状态化磨损——随血量 / 阶段从核心外圈长出裂纹，二阶段起泛橙白过热光。
+  function drawCoreWear(x, y, r, e, color, seed) {
+    const st = bossPartState(e);
+    const p3 = e && e.phase >= 3;
+    const cracks = clamp(st.cracks + (p3 ? 0.25 : 0), 0, 1);
+    if (cracks > 0.02) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.strokeStyle = 'rgba(255,226,178,' + (0.28 + cracks * 0.42).toFixed(2) + ')';
+      ctx.lineWidth = 1.4;
+      const n = 3 + Math.round(cracks * 2);
+      for (let i = 0; i < n; i += 1) {
+        const a = (i / n) * Math.PI * 2 + Math.sin(seed + i * 2.1) * 0.5;
+        const len = r * (1.55 + 0.7 * Math.abs(Math.sin(seed * 1.7 + i)));
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * r * 1.02, Math.sin(a) * r * 1.02);
+        ctx.lineTo(Math.cos(a + 0.14) * r * 1.3, Math.sin(a + 0.14) * r * 1.3);
+        ctx.lineTo(Math.cos(a - 0.08) * len, Math.sin(a - 0.08) * len);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    if (e && (e.phase >= 2 || e.vulnerable > 0)) {
+      const pulse = 0.5 + Math.sin(elapsed * 9 + seed) * 0.25;
+      glowBall(x, y, r * 1.35, e.vulnerable > 0 ? '#ffe0b0' : (color || '#ff9a6a'), 0.28 * pulse);
+    }
   }
 
   // 地面接触阴影：让所有贴地物体“站住”，而不是飘在背景上。
@@ -6072,7 +6206,9 @@
       const h = e.h * (floating ? 1.35 : 1.12) * k;
       const w = h * (img.width / img.height);
       const facing = player.x < cx ? -1 : 1;
-      const bob = Math.sin(elapsed * 3.2 + e.x * 0.03) * (floating ? 3 : 1);
+      const stopK = (e.hitStop || 0) > 0 ? 1 : 0;
+      const kick = (e.recoil || 0) * (e.recoilDir || 1) * 6;
+      const bob = stopK ? 0 : Math.sin(elapsed * 3.2 + e.x * 0.03) * (floating ? 3 : 1);
       // 落地投影先画在脚下，再把立绘底边贴到判定盒底部
       ctx.fillStyle = 'rgba(4,10,8,.3)';
       ctx.beginPath();
@@ -6080,7 +6216,11 @@
       ctx.fill();
       ctx.save();
       try { ctx.filter = hitK > 0 ? 'brightness(1.8)' : 'brightness(1.22)'; } catch (err2) { /* 忽略 */ }
-      ctx.translate(cx, cy + e.h * 0.5 + bob - 2);
+      ctx.translate(cx + kick, cy + e.h * 0.5 + bob - 2);
+      if (hitK > 0) {
+        ctx.scale(1 + 0.06 * hitK, 1 - 0.07 * hitK);
+        if (stopK) ctx.rotate((e.recoilDir || 1) * -0.05 * hitK);
+      }
       if (facing < 0) ctx.scale(-1, 1);
       ctx.drawImage(img, -w * 0.5, -h, w, h);
       ctx.restore();
@@ -6934,6 +7074,12 @@
           ctx.lineTo(handX + side * 26, handY + i * 10);
           ctx.stroke();
         }
+      } else {
+        // v0.53：断臂残端——肩座处补撕裂残端与跳动火花
+        ctx.save();
+        ctx.translate(shoulderX, shoulderY);
+        drawArmStump(e, side);
+        ctx.restore();
       }
 
       // 手臂血条
@@ -6971,6 +7117,7 @@
     ctx.strokeStyle = '#d8fff7';
     ctx.lineWidth = 2;
     ctx.stroke();
+    drawCoreWear(coreX, coreY, bossArt.multiarmBody ? 13 : (phase2 ? 22 : 18), e, phase2 ? '#ff7a5c' : '#57d0c3', 29);
     // 约束环：平时是两道青绿色弧，破防后转为金色并加速
     const ringR = (phase2 ? 32 : 28) + Math.sin(elapsed * 3) * 2;
     ctx.strokeStyle = armsAlive(e) ? 'rgba(169,238,227,.45)' : 'rgba(255,177,92,.85)';
@@ -7023,23 +7170,22 @@
     const phase2 = e.phase === 2;
     const bodyFill = e.flash > 0 ? '#fff6dc' : '#9aa7b0';
 
-    // 轨道底座与中央核心柱
+    // 轨道底座与中央核心柱（v0.53 统一墨线部件 + 状态裂纹 / 余烬）
+    const gateState = bossPartState(e);
     groundShadow(x, y + 4, 128, 0.34);
-    ctx.fillStyle = vgrad(y - 36, y, '#5d6b74', '#2c353b');
-    rr(x - 118, y - 34, 236, 34, 8);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(12,18,22,.6)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
+    drawInkPart(() => rr(x - 118, y - 34, 236, 34, 8), {
+      box: { x: x - 118, y: y - 34, w: 236, h: 34 },
+      top: '#67757e', mid: '#4a5760', bottom: '#283239',
+      cracks: gateState.cracks, heat: gateState.heat * 0.35, seed: 59, line: 2.2,
+    });
     // 导轨灯带
     ctx.fillStyle = 'rgba(154,216,255,.35)';
     ctx.fillRect(x - 110, y - 12, 220, 2);
-    ctx.fillStyle = vgrad(y - 210, y - 34, '#6d7b85', '#37424a');
-    rr(x - 26, y - 210, 52, 176, 10);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(12,18,22,.55)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
+    drawInkPart(() => rr(x - 26, y - 210, 52, 176, 10), {
+      box: { x: x - 26, y: y - 210, w: 52, h: 176 },
+      top: '#77858f', mid: '#56646d', bottom: '#333e45',
+      cracks: gateState.cracks, heat: gateState.heat * 0.5, seed: 61, line: 2.2,
+    });
     // 中央柱的能量槽
     for (let i = 0; i < 5; i += 1) {
       const ly = y - 192 + i * 32;
@@ -7122,6 +7268,7 @@
         ctx.strokeStyle = '#ffe0d0';
         ctx.lineWidth = 2;
         ctx.stroke();
+        drawCoreWear(px, cy, 16 * pulse, e, '#ff9a6a', 53);
       } else {
         ctx.fillStyle = '#6d7a82';
         ctx.beginPath();
@@ -7204,6 +7351,7 @@
       ctx.strokeStyle = '#ffe0d0';
       ctx.lineWidth = 2;
       ctx.stroke();
+      drawCoreWear(cx, cy, 12 * pulse, e, '#ff9a6a', 57);
       return;
     }
     const pod = bossFrameArt('gatekeeperPod', e);
@@ -7262,6 +7410,7 @@
         ctx.strokeStyle = '#ffe0d0';
         ctx.lineWidth = 2;
         ctx.stroke();
+        drawCoreWear(lx, cy, 12 * pulse, e, '#ff9a6a', 57);
       } else if (shield) {
         ctx.drawImage(shield, lx - sw / 2, -216, sw, sh);
       }
@@ -7468,6 +7617,7 @@
     ctx.strokeStyle = '#eaffb0';
     ctx.lineWidth = 3;
     ctx.stroke();
+    drawCoreWear(0, 0, 58 * pulse, e, phase2 ? '#ff9a6a' : '#b7e34a', 67);
     ctx.restore();
 
     // 招式预警
@@ -7613,6 +7763,7 @@
     ctx.strokeStyle = '#eafff7';
     ctx.lineWidth = 2;
     ctx.stroke();
+    drawCoreWear(coreX, coreY, (bossArt.echoBody ? 10 : p3 ? 22 : 17) * pulse, e, p3 ? '#ff9a6a' : '#a9eee3', 79);
 
     // 招式预警
     ctx.textAlign = 'center';
@@ -7724,18 +7875,21 @@
     const drillOut = e.charging > 0 ? 6 : (e.action === 'tele' && e.attack === 'drill' ? 2 : 0);
     ctx.translate(x + dir * (84 + drillOut), y - 72);
     ctx.scale(dir, 1);
-    // 锥体：上缘受光、下缘压暗
-    ctx.beginPath();
-    ctx.moveTo(0, -drillHalf);
-    ctx.lineTo(drillLen, 0);
-    ctx.lineTo(0, drillHalf);
-    ctx.closePath();
-    const drillGrad = ctx.createLinearGradient(0, -drillHalf, 0, drillHalf);
-    drillGrad.addColorStop(0, '#cfd6ca');
-    drillGrad.addColorStop(0.44, '#96a094');
-    drillGrad.addColorStop(1, '#4d574f');
-    ctx.fillStyle = drillGrad;
-    ctx.fill();
+    // 锥体：上缘受光、下缘压暗（v0.53 走统一墨线部件，蓄力 / 过热时底部泛橙并带裂纹）
+    const drillState = bossPartState(e);
+    drawInkPart(() => {
+      ctx.beginPath();
+      ctx.moveTo(0, -drillHalf);
+      ctx.lineTo(drillLen, 0);
+      ctx.lineTo(0, drillHalf);
+      ctx.closePath();
+    }, {
+      box: { x: 0, y: -drillHalf, w: drillLen, h: drillHalf * 2 },
+      top: '#d3d9cd', mid: '#96a094', bottom: '#4b554e',
+      cracks: drillState.cracks,
+      heat: Math.max(drillState.heat, e.charging > 0 ? 0.85 : (e.action === 'tele' && e.attack === 'drill' ? 0.55 : 0), phase2 ? 0.35 : 0),
+      seed: 23, line: 2.2,
+    });
     // 螺旋刃：深色斜带 + 受光窄边，裁剪在锥体内随旋转向前滚动
     ctx.save();
     ctx.clip();
@@ -7775,10 +7929,12 @@
     ctx.moveTo(4, -drillHalf + 5);
     ctx.lineTo(drillLen - 6, -2);
     ctx.stroke();
-    // 安装座：画在锥体之后压住接缝，让钻头咬进车头
-    ctx.fillStyle = '#3b453f';
-    rr(-14, -26, 22, 52, 6);
-    ctx.fill();
+    // 安装座：画在锥体之后压住接缝，让钻头咬进车头（统一墨线部件质感）
+    drawInkPart(() => rr(-14, -26, 22, 52, 6), {
+      box: { x: -14, y: -26, w: 22, h: 52 },
+      top: '#4c5951', mid: '#3b453f', bottom: '#252e29',
+      cracks: drillState.cracks, heat: drillState.heat * 0.6, seed: 27, line: 2,
+    });
     ctx.fillStyle = '#657167';
     rr(-9, -21, 11, 42, 5);
     ctx.fill();
@@ -7818,6 +7974,7 @@
     ctx.strokeStyle = '#ffe0a8';
     ctx.lineWidth = 2;
     ctx.stroke();
+    drawCoreWear(x, coreY, (phase2 ? 24 : 20) * pulse, e, phase2 ? '#ff7a5c' : '#ffb15c', 17);
 
     if (e.vulnerable > 0) {
       ctx.strokeStyle = 'rgba(255,255,255,.85)';
@@ -7978,18 +8135,23 @@
     const k = useAttack && ENEMY_ATTACK_CFG[e.type] ? ENEMY_ATTACK_CFG[e.type].k : 1;
     const h = e.h * (floating ? 1.5 : 1.3) * k;
     const w = h * (img.width / img.height);
-    const bob = Math.sin(elapsed * 3.2 + e.x * 0.03) * (useAttack ? 0.6 : (floating ? 4 : 1.4));
+    // v0.53：hit-stop 期间冻结待机浮动与蓄力晃动，并叠一层后挫位移 / 压扁与轻微后仰
+    const stopK = (e.hitStop || 0) > 0 ? 1 : 0;
+    const kick = (e.recoil || 0) * (e.recoilDir || 1) * 6;
+    const bob = stopK ? 0 : Math.sin(elapsed * 3.2 + e.x * 0.03) * (useAttack ? 0.6 : (floating ? 4 : 1.4));
     // 动作帧：受击后缩 + 压扁；待机时开火预警后仰蓄力并轻微鼓动（换攻击帧后不再叠加）
-    const wind = e.tele > 0 ? Math.sin(elapsed * 26) * 0.035 : 0;
+    const wind = e.tele > 0 && !stopK ? Math.sin(elapsed * 26) * 0.035 : 0;
     ctx.save();
     // 立绘比程序化剪影暗一档，轻微提亮以贴合白昼场景（不支持 filter 的浏览器自动忽略）
     try {
       ctx.filter = hitK > 0 ? (useAttack ? 'brightness(1.9)' : 'brightness(1.1)') : 'brightness(1.26)';
     } catch (err2) { /* 忽略 */ }
-    ctx.translate(e.x + e.w / 2 - (e.facing || 1) * hitK * 4, e.y + e.h);
+    ctx.translate(e.x + e.w / 2 + kick - (e.facing || 1) * hitK * 4, e.y + e.h);
     if ((e.facing || 1) < 0) ctx.scale(-1, 1);
     if (hitK > 0) {
-      ctx.scale(1 + 0.06 * hitK, 1 - 0.07 * hitK);
+      const punch = 1 + (stopK ? 0.05 : 0) * hitK;
+      ctx.scale((1 + 0.06 * hitK) * punch, (1 - 0.07 * hitK) * (1 + (stopK ? 0.03 : 0) * hitK));
+      if (stopK) ctx.rotate((e.recoilDir || 1) * -0.05 * hitK);
     } else if (e.tele > 0 && !useAttack) {
       ctx.rotate(-0.04 - wind);
       ctx.scale(1 - 0.02 - wind * 0.4, 1 + 0.03 + wind * 0.5);
@@ -8183,6 +8345,41 @@
     ctx.restore();
   }
 
+  // v0.53：断臂残端——撕裂肩甲 + 裸露内构 + 断口跳动的电火花；裂纹 / 过热随 Boss 状态变化。
+  function drawArmStump(e, side) {
+    const st = bossPartState(e);
+    const flick = 0.7 + Math.sin(elapsed * 12 + side) * 0.3;
+    drawInkPart(() => {
+      ctx.beginPath();
+      ctx.moveTo(-18, -16);
+      ctx.lineTo(12, -20);
+      ctx.lineTo(22, -4);
+      ctx.lineTo(12, 4);
+      ctx.lineTo(17, 18);
+      ctx.lineTo(-2, 12);
+      ctx.lineTo(-18, 17);
+      ctx.closePath();
+    }, {
+      box: { x: -18, y: -20, w: 40, h: 38 },
+      top: st.heat > 0.5 ? '#ffc09a' : '#d8ceb8',
+      mid: '#8c8675', bottom: '#3a362e',
+      cracks: 0.85, heat: Math.max(0.45, st.heat), seed: side > 0 ? 31 : 37, line: 2.2,
+    });
+    ctx.fillStyle = 'rgba(18,22,18,.75)';
+    ctx.beginPath();
+    ctx.ellipse(8, 2, 9, 6, side * 0.3, 0, Math.PI * 2);
+    ctx.fill();
+    for (let i = 0; i < 3; i += 1) {
+      const sp = Math.sin(elapsed * 11 + i * 2.3 + side) * 0.5 + 0.5;
+      ctx.fillStyle = i % 2 ? '#ffe0a8' : '#ff9a6a';
+      ctx.globalAlpha = 0.35 + sp * 0.6 * flick;
+      ctx.beginPath();
+      ctx.arc(8 + Math.sin(elapsed * 9 + i + side) * 12, -4 + Math.cos(elapsed * 10 + i + side) * 9, 1.5 + sp, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
   function drawMultiarmArmsArt(e) {
     const base = bossArt.multiarmArm;
     if (!base) return;
@@ -8223,6 +8420,11 @@
         try { ctx.filter = 'brightness(1.6)'; } catch (err10) { /* 忽略 */ }
       }
       ctx.drawImage(armImg, -aw * 0.48, -ah * 0.03, aw, ah);
+      if (!active) {
+        // 断臂残端压在肩座上，避免只看到一条被压暗的垂臂
+        try { ctx.filter = 'none'; } catch (err11) { /* 忽略 */ }
+        drawArmStump(e, side);
+      }
       ctx.restore();
     }
   }
@@ -8461,14 +8663,14 @@
     if (mv.sx || mv.sy) ctx.scale(mv.sx || 1, mv.sy || 1);
   }
 
-  // 回响救援机底座：保留接地关系，装甲躯干坐进底座里
-  function drawResonatorBase() {
-    ctx.fillStyle = vgrad(-46, 0, '#6f7b72', '#333f38');
-    rr(-95, -46, 190, 46, 8);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(14,20,17,.55)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
+  // 回响救援机底座：保留接地关系，装甲躯干坐进底座里（v0.53 统一墨线部件 + 状态裂纹 / 余烬）
+  function drawResonatorBase(e) {
+    const st = bossPartState(e);
+    drawInkPart(() => rr(-95, -46, 190, 46, 8), {
+      box: { x: -95, y: -46, w: 190, h: 46 },
+      top: '#7c887f', mid: '#5a665e', bottom: '#2f3a34',
+      cracks: st.cracks, heat: st.heat * 0.4, seed: 41, line: 2.2,
+    });
     ctx.fillStyle = 'rgba(226,238,230,.28)';
     ctx.fillRect(-88, -45, 176, 2);
   }
@@ -8518,7 +8720,7 @@
       const h = cfg.h;
       const w = h * (act.img.width / act.img.height);
       // 蓄力帧画面自带底座；出招帧画面只有悬浮机体，补画程序化底座承托
-      if (!cfg.base) drawResonatorBase();
+      if (!cfg.base) drawResonatorBase(e);
       ctx.save();
       applyBossMove(ctx, bossMovePose(e));
       ctx.drawImage(act.img, -w * cfg.ax, -h, w, h);
@@ -8526,7 +8728,7 @@
       coreY = cfg.cy;
       lampPos = cfg.lamp;
     } else {
-    drawResonatorBase();
+    drawResonatorBase(e);
 
     // 手臂动作帧：待机垂落微摆 / 蓄力外张抬起 / 出招横扫向玩家 / 硬直下垂
     if (arm) {
@@ -8594,6 +8796,7 @@
     ctx.strokeStyle = phase2 ? '#d8fff7' : '#ffe0a8';
     ctx.lineWidth = 2;
     ctx.stroke();
+    drawCoreWear(0, coreY, (phase2 ? 20 : 17) * pulse, e, phase2 ? '#d9b25a' : '#d9b25a', 43);
 
     // 头部探照灯：图里是红灯，补一层光晕让它真的在发亮（硬直整帧的灯熄灭，只留很弱余光）
     glowBall(lampPos[0], lampPos[1], 7, '#ff7a5c', pose === 'stagger' ? 0.16 : 0.5);
@@ -11588,6 +11791,7 @@
     sfx, toggleMute, resumeAudio,
     openPause, movePause, activatePause, openSettings, moveSettings, adjustSetting, activateSettings,
     settingsValue, settingsItemRect, sfxGain, musicGain, shakeOffset, layoutTouch, buzz,
+    drawInkPart, bossPartState, drawCoreWear, drawArmStump, markEnemyHit,
     openKeySettings, closeKeySettings, moveKeyIndex, activateKeyItem, assignKey, resetKeysToDefault,
     keyFor, isActionKey, keyDisplay, keyItemRect,
     assignPadKey, padKeyFor, padButtonName, switchKeysTab, keyTabRect,
